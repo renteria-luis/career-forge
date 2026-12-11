@@ -88,6 +88,12 @@ export const documentOptions = z.object({
   showWebsite: z.boolean().default(true),
   showGithub: z.boolean().default(true),
   showLinkedin: z.boolean().default(true),
+  /**
+   * Where a project's stack prints: on a line of its own under the name, or on
+   * the name's line after a pipe — "Ledger | Python, SQL". The second costs no
+   * line, which on a one-page resume with three projects is three lines back.
+   */
+  projectStack: z.enum(['below', 'beside']).default('below'),
 })
 
 /**

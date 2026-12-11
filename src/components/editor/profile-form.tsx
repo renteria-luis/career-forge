@@ -437,6 +437,20 @@ export const ProfileForm = memo(function ProfileForm({
                       />
                     </div>
                   </WhenSet>
+                  {/* Imports fill this from a sentence under the project's name,
+                    and the page prints it. Without an input it could be seen
+                    and never changed. */}
+                  <WhenSet
+                    form={form}
+                    names={[`projects.${index}.description`]}
+                    label="Add description"
+                  >
+                    <TextArea
+                      label="Description"
+                      rows={2}
+                      {...register(`projects.${index}.description`)}
+                    />
+                  </WhenSet>
                   <WhenSet form={form} names={[`projects.${index}.keywords`]} label="Add stack">
                     <KeywordField
                       form={form}

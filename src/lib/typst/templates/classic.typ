@@ -142,7 +142,14 @@
 #let entry(item, first) = {
   block(above: if first { 0pt } else { gap-entry }, below: 0pt, breakable: false)[
     #if "title" in item or "meta" in item [
-      #text(weight: 700, item.at("title", default: ""))
+      // A project's stack, when the document sets it beside the name. Same
+      // italic as on a line of its own; only the place changes. Joined in code
+      // so no word space lands beside the pipe and it sits exactly as the
+      // contact separators do.
+      #text(weight: 700, item.at("title", default: ""))#if "titleKeywords" in item {
+        link-separator
+        text(style: "italic", size: 0.94em, item.titleKeywords.join(", "))
+      }
       #h(1fr)
       #text(size: 0.92em, weight: 700, item.at("meta", default: ""))
     ]

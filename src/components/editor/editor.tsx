@@ -29,8 +29,9 @@ import { Preview } from './preview'
 import type { RearrangeMode } from './rearrange-overlay'
 import { ProfileForm } from './profile-form'
 import { SectionIndex } from './section-index'
+import { SettingsControls } from './settings-controls'
 
-const PANES = ['content', 'brief', 'fit', 'layout'] as const
+const PANES = ['content', 'brief', 'fit', 'layout', 'settings'] as const
 type Pane = (typeof PANES)[number]
 
 export function Editor() {
@@ -516,7 +517,7 @@ export function Editor() {
                           : 'text-muted hover:text-strong border-transparent'
                       }`}
                     >
-                      {id}
+                      {id === 'settings' ? <SettingsIcon /> : id}
                     </button>
                   ))}
                 </div>
@@ -570,6 +571,9 @@ export function Editor() {
                       onChange={setDocument}
                       onClear={() => setConfirmingClear(true)}
                     />
+                  )}
+                  {pane === 'settings' && (
+                    <SettingsControls document={document} onChange={setDocument} />
                   )}
                 </div>
               </div>
@@ -731,5 +735,32 @@ function BuildStatus({ compiled }: { compiled: ReturnType<typeof useCompiledPdf>
       )}
       {compiled.status === 'idle' && 'waiting'}
     </p>
+  )
+}
+
+/**
+ * A gear, for the tab that holds the document's house style.
+ *
+ * Named for a screen reader by the text beside it rather than by a label on
+ * the svg, so the tab is found by the same name as the other four.
+ */
+function SettingsIcon() {
+  return (
+    <>
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.8}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+        className="size-4 align-[-0.2em]"
+      >
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </svg>
+      <span className="sr-only">settings</span>
+    </>
   )
 }

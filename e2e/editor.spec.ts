@@ -159,6 +159,45 @@ test.describe('editing', () => {
     ).toHaveValue('https://ana.dev/ledger', { timeout: 15_000 })
   })
 
+  test('settings rename a heading and move the stack, and both survive a reload', async ({
+    page,
+  }) => {
+    await page.goto('/editor')
+    await page.getByRole('tab', { name: 'settings' }).click()
+
+    await page.getByRole('button', { name: 'Rename Projects' }).click()
+    const heading = page.getByRole('textbox', { name: 'Heading for Projects' })
+    await heading.fill('Relevant Projects')
+    await heading.press('Enter')
+    await expect(page.getByRole('button', { name: 'Rename Relevant Projects' })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Beside the name' }).click()
+    await expect(page.getByRole('button', { name: 'Beside the name' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    // Layout lists the sections by what they print as.
+    await page.getByRole('tab', { name: 'layout' }).click()
+    await expect(page.getByLabel('Relevant Projects')).toBeVisible()
+
+    await page.reload()
+    await page.getByRole('tab', { name: 'settings' }).click()
+    await expect(page.getByRole('button', { name: 'Rename Relevant Projects' })).toBeVisible({
+      timeout: 15_000,
+    })
+    await expect(page.getByRole('button', { name: 'Beside the name' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    // Cleared, it goes back to the default rather than printing nothing.
+    await page.getByRole('button', { name: 'Rename Relevant Projects' }).click()
+    await page.getByRole('textbox', { name: 'Heading for Projects' }).fill('')
+    await page.getByRole('textbox', { name: 'Heading for Projects' }).press('Enter')
+    await expect(page.getByRole('button', { name: 'Rename Projects' })).toBeVisible()
+  })
+
   test('a keyword can be typed, added and taken back out', async ({ page }) => {
     // The old field was controlled by the array and rebuilt the text on every
     // keystroke, so a space or a comma at the end was deleted as it was typed

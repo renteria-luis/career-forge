@@ -159,3 +159,20 @@ describe('project links', () => {
     )
   })
 })
+
+describe('a project stack set beside the name', () => {
+  it('prints on the name line after a pipe', async () => {
+    const { pdf } = compileResume(
+      { basics: { name: 'Ana' }, projects: [{ name: 'Ledger', keywords: ['Python', 'SQL'] }] },
+      {
+        ...sampleDocument,
+        options: { ...sampleDocument.options, projectStack: 'beside' },
+        sections: [{ kind: 'standard', id: 'projects', visible: true }],
+      },
+    )
+    const { lines } = await extractLines(pdf)
+    expect(lines.map((line) => line.text.replace(/\s+/g, ' ').trim())).toContain(
+      'Ledger | Python, SQL',
+    )
+  })
+})
