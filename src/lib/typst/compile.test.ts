@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { FONTS, FONT_IDS } from '@/lib/resume/typography'
 import { sampleDocument, sampleProfile } from '@/lib/resume/fixtures'
+import { extractLines } from '@/lib/parse/extract'
 import { TypstCompileError, compileResume } from './compile'
 
 /** Set DUMP_PDF to a directory to keep the output for a visual look. */
@@ -134,5 +135,27 @@ describe('layout blocks', () => {
       { ...sampleDocument, sections: [{ kind: 'standard', id: 'work', visible: true }] },
     )
     expect(blocks.map((b) => b.id)).toEqual(['section:work', 'work.1'])
+  })
+})
+
+describe('project links', () => {
+  it('prints several links on one line, separated by pipes', async () => {
+    const { pdf } = compileResume(
+      {
+        basics: { name: 'Ana' },
+        projects: [
+          {
+            name: 'Ledger',
+            url: 'https://github.com/ana/ledger',
+            moreUrls: ['https://ledger.app'],
+          },
+        ],
+      },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'projects', visible: true }] },
+    )
+    const { lines } = await extractLines(pdf)
+    expect(lines.map((line) => line.text.replace(/\s+/g, ' ').trim())).toContain(
+      'github.com/ana/ledger | ledger.app',
+    )
   })
 })

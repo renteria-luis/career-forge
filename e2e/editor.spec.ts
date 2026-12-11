@@ -132,6 +132,33 @@ test.describe('editing', () => {
     await expect(projects.getByLabel('Started')).toHaveCount(0)
   })
 
+  test('a project can carry more than one link', async ({ page }) => {
+    // A repository and a live demo are both worth a click. Removing one from
+    // the middle has to move the ones after it up, not leave the removed
+    // address showing in the input that took its place.
+    await page.goto('/editor')
+    const projects = page.locator('#section-projects')
+    await projects.getByRole('button', { name: 'Add a project' }).click()
+    await projects.getByLabel('Name').fill('Ledger')
+    await projects.getByRole('button', { name: 'Add link' }).click()
+    await projects.getByRole('textbox', { name: 'Link', exact: true }).fill('github.com/ana/ledger')
+    await projects.getByRole('button', { name: 'Add another link' }).click()
+    await projects.getByRole('textbox', { name: 'Link 2' }).fill('ledger.app')
+    await projects.getByRole('button', { name: 'Add another link' }).click()
+    await projects.getByRole('textbox', { name: 'Link 3' }).fill('ana.dev/ledger')
+
+    await projects.getByRole('button', { name: 'Remove link 2' }).click()
+    await expect(projects.getByRole('textbox', { name: 'Link 2' })).toHaveValue('ana.dev/ledger')
+    await expect(projects.getByRole('textbox', { name: 'Link 3' })).toHaveCount(0)
+    await expect(page.locator(status)).toContainText('compiled in', { timeout: 15_000 })
+
+    // Stored the way the first link is, with the scheme a click needs.
+    await page.reload()
+    await expect(
+      page.locator('#section-projects').getByRole('textbox', { name: 'Link 2' }),
+    ).toHaveValue('https://ana.dev/ledger', { timeout: 15_000 })
+  })
+
   test('a keyword can be typed, added and taken back out', async ({ page }) => {
     // The old field was controlled by the array and rebuilt the text on every
     // keystroke, so a space or a comma at the end was deleted as it was typed

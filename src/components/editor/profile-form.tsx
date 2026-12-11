@@ -152,6 +152,66 @@ function KeywordField({
 }
 
 /**
+ * A project's links past the first — a live demo beside the repository.
+ *
+ * One controller over the whole list rather than an input registered at each
+ * position: removing a link from the middle has to move the ones after it up,
+ * and an uncontrolled input keeps whatever text it was last holding.
+ *
+ * Each input still carries the path of its own link as its name, so a click on
+ * that link in the preview finds it.
+ */
+function MoreLinks({ form, index }: { form: Form; index: number }) {
+  const name = `projects.${index}.moreUrls` as const
+  // Read off the form state, where the error for each link sits at its index;
+  // the controller's own `fieldState` types an array's error as a single one.
+  const { errors } = useFormState({ control: form.control, name })
+  const linkErrors = errors.projects?.[index]?.moreUrls
+  return (
+    <Controller
+      control={form.control}
+      name={name}
+      render={({ field }) => {
+        const list = field.value ?? []
+        return (
+          <>
+            {list.map((value, position) => (
+              <div key={position} className="flex items-end gap-2">
+                <Field
+                  className="flex-1"
+                  label={`Link ${position + 2}`}
+                  placeholder="your-project.app"
+                  name={`projects.${index}.moreUrls.${position}`}
+                  value={value ?? ''}
+                  error={linkErrors?.[position]?.message}
+                  onBlur={field.onBlur}
+                  onChange={(event) =>
+                    field.onChange(
+                      list.map((link, at) => (at === position ? event.target.value : link)),
+                    )
+                  }
+                />
+                <Button
+                  variant="quiet"
+                  aria-label={`Remove link ${position + 2}`}
+                  className="px-2"
+                  onClick={() => field.onChange(list.filter((_, at) => at !== position))}
+                >
+                  ✕
+                </Button>
+              </div>
+            ))}
+            <Button className="self-start" onClick={() => field.onChange([...list, ''])}>
+              Add another link
+            </Button>
+          </>
+        )
+      }}
+    />
+  )
+}
+
+/**
  * GitHub and LinkedIn live in the same list as any other profile, so both
  * inputs are driven by one controller — two controllers on the same array would
  * each overwrite the other's edit.
@@ -385,13 +445,18 @@ export const ProfileForm = memo(function ProfileForm({
                       placeholder="Python, Pandas, SQL"
                     />
                   </WhenSet>
-                  <WhenSet form={form} names={[`projects.${index}.url`]} label="Add link">
+                  <WhenSet
+                    form={form}
+                    names={[`projects.${index}.url`, `projects.${index}.moreUrls`]}
+                    label="Add link"
+                  >
                     <Field
                       label="Link"
                       placeholder="github.com/you/project"
                       error={errors.projects?.[index]?.url?.message}
                       {...register(`projects.${index}.url`)}
                     />
+                    <MoreLinks form={form} index={index} />
                   </WhenSet>
                   <LineList
                     form={form}

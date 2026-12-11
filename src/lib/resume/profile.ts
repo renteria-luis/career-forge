@@ -42,13 +42,12 @@ export const partialDate = z
  * Exported because `brief.ts` holds fields typed into the same forms and needs
  * them to behave the same way. One definition of what an empty input means.
  */
-export const blank = z
-  .string()
-  .optional()
-  .transform((value) => {
-    const trimmed = value?.trim()
-    return trimmed === '' || trimmed === undefined ? undefined : trimmed
-  })
+export const blank = z.string().optional().transform(present)
+
+function present(value?: string): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed === '' || trimmed === undefined ? undefined : trimmed
+}
 
 /** Free text. */
 const text = () => blank.optional()
@@ -61,14 +60,19 @@ const email = () => blank.pipe(z.email().optional()).optional()
  *
  * The scheme is stripped again for display; see the render model.
  */
-export const url = () =>
-  blank
-    .transform((value) => {
-      if (!value) return value
-      return /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`
-    })
-    .pipe(z.url().optional())
-    .optional()
+export const url = () => blank.transform(withScheme).pipe(z.url().optional()).optional()
+
+function withScheme(value?: string): string | undefined {
+  if (!value) return value
+  return /^[a-z][a-z0-9+.-]*:/i.test(value) ? value : `https://${value}`
+}
+
+/**
+ * `url()` for an entry in a list of links. The input is always a string, the
+ * same type the form holds, so a list can drop its blanks on the way out
+ * without the stored type and the form's type parting company.
+ */
+const listedUrl = () => z.string().transform(present).transform(withScheme).pipe(z.url().optional())
 const date = () => blank.pipe(partialDate.optional()).optional()
 
 export const location = z.object({
@@ -216,6 +220,19 @@ export const project = z.object({
   startDate: date(),
   endDate: date(),
   url: url(),
+  /**
+   * Links beyond the first — a live demo beside the repository. Not a JSON
+   * Resume field, kept on the entry for the reason `arrangement` is: the
+   * standard allows extra properties, and the first link stays in `url` where
+   * every other reader looks for it.
+   *
+   * An input added and left empty is dropped here, so a stored profile never
+   * carries a hole that would print as a separator with nothing beside it.
+   */
+  moreUrls: z
+    .array(listedUrl())
+    .transform((links) => links.filter((link): link is string => link !== undefined))
+    .optional(),
   roles: z.array(z.string()).optional(),
   entity: text(),
   type: text(),

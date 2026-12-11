@@ -156,6 +156,8 @@ interface RawEntry {
   highlights: string[]
   /** A line under the entry that is nothing but an address. */
   url?: string
+  /** Further addresses set beside it on that line, separated by pipes. */
+  moreUrls?: string[]
 }
 
 /** Built once. The parts are constants, and this is asked of every line. */
@@ -166,6 +168,16 @@ function isBareUrl(text: string): boolean {
   const trimmed = text.trim()
   if (trimmed === '' || /\s/.test(trimmed)) return false
   return BARE_URL.test(trimmed)
+}
+
+/**
+ * The addresses on a line that holds nothing else: one, or several set side by
+ * side with pipes, which is how the template prints a project's links.
+ */
+function addressesOn(text: string): string[] | undefined {
+  const parts = text.split('|').map((part) => part.trim())
+  if (!parts.every(isBareUrl)) return undefined
+  return parts.map((part) => (/^https?:/i.test(part) ? part : `https://${part}`))
 }
 
 /**
@@ -267,8 +279,11 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
 
     // Projects and portfolios put a repository address on its own line under
     // the title. It is a field, not a sentence, so it must not land in prose.
-    if (current && !current.url && isBareUrl(text)) {
-      current.url = /^https?:/i.test(text.trim()) ? text.trim() : `https://${text.trim()}`
+    const addresses = current && !current.url ? addressesOn(text) : undefined
+    if (current && addresses) {
+      const [first, ...rest] = addresses
+      current.url = first
+      if (rest.length > 0) current.moreUrls = rest
       continue
     }
 
@@ -653,6 +668,7 @@ function assignEntries(profile: Profile, id: StandardSectionId | null, entries: 
           endDate: dated[i].endDate,
           // A link on its own line under the entry wins: it was unambiguous.
           url: e.url ?? url,
+          moreUrls: e.moreUrls,
         }
       })
       break
