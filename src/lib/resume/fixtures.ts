@@ -90,6 +90,7 @@ export const sampleDocument: ResumeDocument = {
     showWebsite: true,
     showGithub: true,
     showLinkedin: true,
+    projectStack: 'below',
   },
   // Languages is set beyond the defaults on purpose: it is the one section
   // with the joined layout, so without it here nothing compiled in a test ever

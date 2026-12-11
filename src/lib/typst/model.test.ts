@@ -204,6 +204,28 @@ describe('projects', () => {
     ])
   })
 
+  it('sets the stack on its own line unless asked otherwise', () => {
+    const model = buildRenderModel(
+      { projects: [{ name: 'Ledger', keywords: ['Python', 'SQL'] }] },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'projects', visible: true }] },
+    )
+    expect(model.sections[0].entries[0]).toMatchObject({ keywords: ['Python', 'SQL'] })
+    expect(model.sections[0].entries[0].titleKeywords).toBeUndefined()
+  })
+
+  it('moves the stack beside the name when the document asks for it', () => {
+    const model = buildRenderModel(
+      { projects: [{ name: 'Ledger', keywords: ['Python', 'SQL'] }] },
+      {
+        ...sampleDocument,
+        options: { ...sampleDocument.options, projectStack: 'beside' },
+        sections: [{ kind: 'standard', id: 'projects', visible: true }],
+      },
+    )
+    expect(model.sections[0].entries[0]).toMatchObject({ titleKeywords: ['Python', 'SQL'] })
+    expect(model.sections[0].entries[0].keywords).toBeUndefined()
+  })
+
   it('prints a further link even when the first was left empty', () => {
     const model = buildRenderModel(
       { projects: [{ name: 'Ledger', moreUrls: ['https://ledger.app'] }] },

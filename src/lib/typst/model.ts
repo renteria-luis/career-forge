@@ -41,6 +41,12 @@ export interface RenderEntry {
   highlights?: string[]
   /** Comma-joined by the template; used by inline sections. */
   keywords?: string[]
+  /**
+   * Comma-joined like `keywords`, but set on the title's line after a pipe
+   * rather than on a line of its own. A project's stack, when the document
+   * asks for it there.
+   */
+  titleKeywords?: string[]
   /** Printed on one line, separated the way the contact details are. */
   links?: Link[]
 }
@@ -148,7 +154,8 @@ export function formatRange(start?: string, end?: string): string | undefined {
   return from ?? to
 }
 
-const DEFAULT_TITLES: Record<StandardSectionId, string> = {
+/** What each section prints as until the document renames it. */
+export const DEFAULT_TITLES: Record<StandardSectionId, string> = {
   summary: 'Professional Summary',
   work: 'Experience',
   education: 'Education',
@@ -180,7 +187,11 @@ const LAYOUTS: Record<StandardSectionId, SectionLayout> = {
   references: 'entries',
 }
 
-function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
+function buildStandard(
+  id: StandardSectionId,
+  profile: Profile,
+  options: ResumeDocument['options'],
+): RenderEntry[] {
   switch (id) {
     case 'work':
       return (profile.work ?? []).map((w, i) => ({
@@ -225,7 +236,9 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         meta: formatRange(p.startDate, p.endDate),
         summary: p.description,
         highlights: lines(p.highlights),
-        keywords: p.keywords,
+        ...(options.projectStack === 'beside'
+          ? { titleKeywords: p.keywords }
+          : { keywords: p.keywords }),
         links: linksTo(p.url, ...(p.moreUrls ?? [])),
       }))
     case 'skills':
@@ -294,11 +307,16 @@ function hasContent(entry: RenderEntry): boolean {
     entry.meta ||
     entry.summary ||
     entry.highlights?.length ||
-    entry.keywords?.length,
+    entry.keywords?.length ||
+    entry.titleKeywords?.length,
   )
 }
 
-function buildSection(section: DocumentSection, profile: Profile): RenderSection | null {
+function buildSection(
+  section: DocumentSection,
+  profile: Profile,
+  options: ResumeDocument['options'],
+): RenderSection | null {
   if (!section.visible) return null
 
   if (section.kind === 'custom') {
@@ -332,7 +350,7 @@ function buildSection(section: DocumentSection, profile: Profile): RenderSection
     return body ? { ref: id, title, layout: 'prose', body, entries: [] } : null
   }
 
-  const all = buildStandard(id, profile)
+  const all = buildStandard(id, profile, options)
   // Standard entries have no stable ids yet, so index position is the handle
   // tailoring uses. Revisit when entries gain ids of their own.
   const entries = (
@@ -383,7 +401,7 @@ export function buildRenderModel(profile: Profile, doc: ResumeDocument): RenderM
     headline: doc.options.headline ?? profile.basics?.label,
     contacts: buildContacts(profile, doc),
     sections: doc.sections
-      .map((s) => buildSection(s, profile))
+      .map((s) => buildSection(s, profile, doc.options))
       .filter((s): s is RenderSection => s !== null),
     page: {
       paper: PAPERS[doc.typography.paper].typst,
