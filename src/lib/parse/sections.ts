@@ -91,6 +91,25 @@ for (const [id, words] of Object.entries(VOCABULARY) as [StandardSectionId, stri
 }
 
 /** Longest headings a resume realistically uses. Past this it is a sentence. */
+/** The section a label names exactly: "Certifications" in "Certifications: AWS". */
+export function sectionNamed(text: string): StandardSectionId | undefined {
+  return LOOKUP.get(normalise(text))
+}
+
+/**
+ * Every section a heading names, when it names more than one.
+ *
+ * "Certifications and Languages" is one heading over two lists. Read as the
+ * last section it names, the certificates were filed as languages.
+ */
+export function sectionsNamedBy(heading: string): StandardSectionId[] {
+  const parts = normalise(heading.replace(/[&/,+]/g, ' and ')).split(/\s+(?:and|y)\s+/)
+  const ids = parts.map((part) => LOOKUP.get(part.trim()))
+  if (ids.some((id) => id === undefined)) return []
+  const unique = [...new Set(ids as StandardSectionId[])]
+  return unique.length > 1 ? unique : []
+}
+
 const MAX_HEADING_CHARS = 45
 
 /**

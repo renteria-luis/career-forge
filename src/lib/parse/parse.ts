@@ -5,7 +5,13 @@ import { splitEmployer } from './employment'
 import { splitKeywords } from '@/lib/resume/keywords'
 import { COLUMN_BREAK, type ExtractedDocument, type TextLine } from './extract'
 import { findPlace } from './location'
-import { bodyTextSize, detectSections } from './sections'
+import {
+  bodyTextSize,
+  detectSections,
+  sectionNamed,
+  sectionsNamedBy,
+  type DetectedSection,
+} from './sections'
 
 /**
  * Turns extracted lines into a profile, using rules rather than a model.
@@ -59,12 +65,18 @@ const LABEL_MAX_CHARS = 40
 /** Longest an employer or institution name realistically runs. */
 const NAME_MAX_CHARS = 60
 
+/** Longest one item of a written list runs, in words — "GitHub Actions". */
+const LIST_ITEM_MAX_WORDS = 3
+
 /**
  * How much further right a line must sit to count as a wrapped continuation
  * rather than a new line of its own. Hanging indents are several points; this
  * is small enough to catch them and large enough to survive rounding.
  */
 const INDENT_TOLERANCE = 2
+
+/** Words that open a date column without being part of the date. */
+const DATE_QUALIFIER = /^(?:expected|anticipated|est\.?)?\s*(?:graduation|graduating)?\s*:?$/i
 
 /** Removes any column marker, for text going into a profile field. */
 function flatten(text: string): string {
@@ -91,7 +103,11 @@ function splitColumns(text: string): { left: string; date?: DateRange } {
     // trailing qualifiers with it: "Sep 2025 - Present (Expected Dec 2026)" is
     // one date column, and a length test throws the qualifier back onto the
     // degree title.
-    if (date && last.indexOf(date.matched) <= 2) {
+    // "Expected December 2026" is a date column too, opened by a word that
+    // only says the date has not arrived yet. Left out, the word stayed on
+    // the institution's name.
+    const opening = date ? last.slice(0, last.indexOf(date.matched)).trim() : ''
+    if (date && (opening.length <= 2 || DATE_QUALIFIER.test(opening))) {
       return { left: columns.slice(0, -1).join(' ').trim(), date }
     }
   }
@@ -158,6 +174,8 @@ interface RawEntry {
   url?: string
   /** Further addresses set beside it on that line, separated by pipes. */
   moreUrls?: string[]
+  /** Opened by a bold line that carried its own date. */
+  datedTitle?: boolean
 }
 
 /** Built once. The parts are constants, and this is asked of every line. */
@@ -178,6 +196,21 @@ function addressesOn(text: string): string[] | undefined {
   const parts = text.split('|').map((part) => part.trim())
   if (!parts.every(isBareUrl)) return undefined
   return parts.map((part) => (/^https?:/i.test(part) ? part : `https://${part}`))
+}
+
+/**
+ * A written list of short items: "SQL, dbt, DuckDB, GitHub Actions".
+ *
+ * That is what a project's stack looks like on the line under its name, and it
+ * runs as long as the stack does. Judged only by length it was a name up to
+ * sixty characters and a description past them, so a long stack landed in a
+ * field the form does not show. A sentence fails this on its words: one of its
+ * clauses runs past a few words, or it ends in a full stop.
+ */
+function looksLikeList(text: string): boolean {
+  if (/[.;:]$/.test(text)) return false
+  const items = splitKeywords(text)
+  return items.length >= 3 && items.every((item) => item.split(/\s+/).length <= LIST_ITEM_MAX_WORDS)
 }
 
 /**
@@ -294,7 +327,19 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
     }
 
     const { left, date } = splitColumns(text)
-    const opensEntry = Boolean(date) || (line.bold && line.size >= bodySize)
+    /**
+     * The line under a dated title can carry a date of its own:
+     * "Fanshawe College, London, ON" with "Expected December 2026" set to the
+     * right of it. The title already said when, so this is the institution's
+     * line, not a second degree — which is what any date used to make it.
+     */
+    const underDatedTitle =
+      current?.datedTitle === true &&
+      !line.bold &&
+      !current.subtitle &&
+      current.highlights.length === 0 &&
+      !current.summary
+    const opensEntry = (Boolean(date) && !underDatedTitle) || (line.bold && line.size >= bodySize)
 
     if (opensEntry) {
       if (current) entries.push(current)
@@ -311,6 +356,7 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
         startDate: date?.startDate,
         endDate: date?.endDate,
         highlights: [],
+        datedTitle: Boolean(date) && line.bold,
       }
       continue
     }
@@ -322,15 +368,19 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
     // the right of it can be read for the fields that now exist.
     const [firstColumn] = text.split(COLUMN_BREAK)
     const name = flatten(firstColumn)
+    // A date beside the name was read above and belongs to the title's; the
+    // rest of the line is what a place or an arrangement is read from.
+    const nameLine = date ? left : text
     /**
      * An employer or an institution is a name: short, and not a sentence.
      * Without this guard, a paragraph of detail sitting under a degree — "GPA
      * 4.18/4.2, Dean's Honour Roll. Coursework: …" — was filed as the college.
      */
-    const looksLikeName = name.length <= NAME_MAX_CHARS && !/[.;]$/.test(name)
+    const looksLikeName =
+      (name.length <= NAME_MAX_CHARS && !/[.;]$/.test(name)) || looksLikeList(name)
     if (!current.subtitle && current.highlights.length === 0 && !current.summary && looksLikeName) {
       current.subtitle = name
-      current.subtitleLine = text
+      current.subtitleLine = nameLine
     } else {
       const line = flatten(text)
       current.summary = current.summary ? `${current.summary} ${line}` : line
@@ -538,6 +588,39 @@ function parseHeader(lines: TextLine[]): {
   return { basics, found }
 }
 
+/**
+ * Splits a heading that sits over two sections into the two.
+ *
+ * "CERTIFICATIONS AND LANGUAGES" opens each line with the name of the list it
+ * belongs to, so the label is what files it: "Certifications: AWS …" is a
+ * certificate and "Languages: Spanish (native), …" is three languages. Read
+ * whole, the section went to languages, and the certificate became a language
+ * called "Certifications: Preparing for AWS …".
+ *
+ * Only a heading that names two sections is split. Under plain "Skills",
+ * "Languages: Python, Go" means programming languages and stays where it is.
+ */
+function splitCombined(section: DetectedSection): DetectedSection[] {
+  const named = sectionsNamedBy(section.heading)
+  if (named.length === 0 || section.id === null) return [section]
+
+  const groups = new Map<StandardSectionId, TextLine[]>()
+  let into: StandardSectionId = section.id
+  for (const line of section.lines) {
+    const text = line.text.replace(BULLET, '')
+    const colon = text.indexOf(':')
+    const label =
+      colon > 0 && colon < LABEL_MAX_CHARS ? sectionNamed(text.slice(0, colon)) : undefined
+    let kept = line
+    if (label && named.includes(label)) {
+      into = label
+      kept = { ...line, text: text.slice(colon + 1).trim() }
+    }
+    if (kept.text.trim() !== '') groups.set(into, [...(groups.get(into) ?? []), kept])
+  }
+  return [...groups].map(([id, lines]) => ({ heading: section.heading, id, lines }))
+}
+
 export function parseResume(document: ExtractedDocument): ParseResult {
   const report: ParseReport = {
     pages: document.pages,
@@ -559,7 +642,7 @@ export function parseResume(document: ExtractedDocument): ParseResult {
   const { basics, found } = parseHeader(header)
   const profile: Profile = { basics }
 
-  for (const section of sections) {
+  for (const section of sections.flatMap(splitCombined)) {
     let entryCount = 0
 
     switch (section.id) {
