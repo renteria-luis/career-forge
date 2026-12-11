@@ -97,6 +97,21 @@
 // enough that the structure separates from the text it organises.
 #let navy = rgb("#1f3864")
 
+/**
+ * One link, printing its label and opening its href when it has one, so
+ * "jamessmith.dev" is what appears and the full address is what opens.
+ *
+ * Boxed, because a box will not break across lines: a long address moves to
+ * the next line whole instead of being split down the middle — which is both
+ * unreadable and impossible to retype.
+ */
+#let link-item(item) = box(
+  if "href" in item and item.href != none { link(item.href, item.label) } else { item.label },
+)
+
+/** Between links set on one line — the contact details, a project's links. */
+#let link-separator = [#h(0.3em)#text(fill: luma(140))[|]#h(0.3em)]
+
 // `tight: false` makes items use paragraph spacing, so the gap between two
 // bullets matches the gap between two paragraphs instead of being its own value.
 #set list(marker: [•], indent: 0pt, body-indent: 6pt, tight: false, spacing: gap-paragraph)
@@ -145,9 +160,9 @@
       #linebreak()
       #text(style: "italic", size: 0.94em, item.keywords.join(", "))
     ]
-    #if "url" in item and item.url != none [
+    #if "links" in item [
       #linebreak()
-      #text(size: 0.92em, link(item.url, item.at("urlLabel", default: item.url)))
+      #text(size: 0.92em, item.links.map(link-item).join(link-separator))
     ]
   ]
   if "summary" in item {
@@ -176,16 +191,6 @@
 }
 
 // --- header -----------------------------------------------------------------
-// Each contact detail prints its label and links to its href when it has one,
-// so "jamessmith.dev" is what appears and the full address is what opens.
-//
-// Every item is boxed. A box will not break across lines, so a long address
-// moves to the next line whole instead of being split down the middle — which
-// is both unreadable and impossible to retype.
-#let contact-item(item) = box(
-  if "href" in item and item.href != none { link(item.href, item.label) } else { item.label },
-)
-
 #align(center)[
   #block(below: 0pt)[#text(size: 1.95em, weight: 700, fill: navy, data.name)]
 
@@ -197,7 +202,7 @@
     #block(above: gap-paragraph, below: 0pt)[
       #text(
         size: 0.92em,
-        data.contacts.map(contact-item).join([#h(0.3em)#text(fill: luma(140))[|]#h(0.3em)]),
+        data.contacts.map(link-item).join(link-separator),
       )
     ]
   ]

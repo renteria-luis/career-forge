@@ -181,6 +181,38 @@ describe('projects', () => {
     )
     expect(model.sections[0].entries[0].meta).toBeUndefined()
   })
+
+  it('prints every link a project has, first one first', () => {
+    // A repository and a live demo are both worth a click, and a project
+    // that could hold only one made the person choose.
+    const model = buildRenderModel(
+      {
+        projects: [
+          {
+            name: 'Ledger',
+            url: 'https://github.com/ana/ledger',
+            moreUrls: ['https://www.ledger.app/', 'https://ana.dev/ledger'],
+          },
+        ],
+      },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'projects', visible: true }] },
+    )
+    expect(model.sections[0].entries[0].links).toEqual([
+      { href: 'https://github.com/ana/ledger', label: 'github.com/ana/ledger' },
+      { href: 'https://www.ledger.app/', label: 'ledger.app' },
+      { href: 'https://ana.dev/ledger', label: 'ana.dev/ledger' },
+    ])
+  })
+
+  it('prints a further link even when the first was left empty', () => {
+    const model = buildRenderModel(
+      { projects: [{ name: 'Ledger', moreUrls: ['https://ledger.app'] }] },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'projects', visible: true }] },
+    )
+    expect(model.sections[0].entries[0].links).toEqual([
+      { href: 'https://ledger.app', label: 'ledger.app' },
+    ])
+  })
 })
 
 describe('empty entries', () => {

@@ -92,4 +92,11 @@ describe('urls', () => {
   it('still rejects something that is not an address at all', () => {
     expect(profile.safeParse({ basics: { url: 'not a url' } }).success).toBe(false)
   })
+
+  it("treats a project's further links the way it treats the first", () => {
+    // An input added and left empty is a link the person does not have, and it
+    // must not reach the page as a separator with nothing beside it.
+    const parsed = profile.parse({ projects: [{ moreUrls: ['ledger.app', '  ', ''] }] })
+    expect(parsed.projects?.[0].moreUrls).toEqual(['https://ledger.app'])
+  })
 })

@@ -70,6 +70,9 @@ export function buildFieldIndex(profile: Profile): FieldEntry[] {
     add(`projects.${index}.description`, project.description)
     add(`projects.${index}.keywords`, project.keywords?.join(', '))
     add(`projects.${index}.url`, project.url)
+    project.moreUrls?.forEach((link, position) =>
+      add(`projects.${index}.moreUrls.${position}`, link),
+    )
     addDates(`projects.${index}`, project.startDate, project.endDate)
     project.highlights?.forEach((highlight) => add(`projects.${index}.highlights`, highlight))
   })

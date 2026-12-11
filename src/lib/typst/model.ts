@@ -41,10 +41,14 @@ export interface RenderEntry {
   highlights?: string[]
   /** Comma-joined by the template; used by inline sections. */
   keywords?: string[]
-  /** Where the link goes. */
-  url?: string
-  /** What the link reads as — the same address without the scheme. */
-  urlLabel?: string
+  /** Printed on one line, separated the way the contact details are. */
+  links?: Link[]
+}
+
+/** What a link reads as and where it goes — the address without its scheme. */
+export interface Link {
+  label: string
+  href: string
 }
 
 export interface RenderSection {
@@ -86,11 +90,14 @@ export interface RenderModel {
 }
 
 /**
- * Fills in how a link should read. Applied wherever entries are built, so a
- * project link prints the same way a contact link does.
+ * Turns stored addresses into links, skipping the absent. Used wherever entries
+ * are built, so a project link prints the same way a contact link does.
  */
-function withUrlLabel(entry: RenderEntry): RenderEntry {
-  return entry.url ? { ...entry, urlLabel: readableUrl(entry.url) } : entry
+function linksTo(...urls: (string | undefined)[]): Link[] | undefined {
+  const links = urls
+    .filter((url): url is string => Boolean(url))
+    .map((href) => ({ label: readableUrl(href), href }))
+  return links.length > 0 ? links : undefined
 }
 
 /** "https://www.github.com/x" prints as "github.com/x". */
@@ -186,7 +193,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         meta: formatRange(w.startDate, w.endDate),
         summary: w.summary,
         highlights: lines(w.highlights),
-        url: w.url,
+        links: linksTo(w.url),
       }))
     case 'volunteer':
       return (profile.volunteer ?? []).map((v, i) => ({
@@ -196,7 +203,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         meta: formatRange(v.startDate, v.endDate),
         summary: v.summary,
         highlights: lines(v.highlights),
-        url: v.url,
+        links: linksTo(v.url),
       }))
     case 'education':
       return (profile.education ?? []).map((e, i) => ({
@@ -208,7 +215,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         // GPA, honours and coursework are optional and belong under the entry
         // the way a job's achievements do.
         highlights: lines(e.courses),
-        url: e.url,
+        links: linksTo(e.url),
       }))
     case 'projects':
       return (profile.projects ?? []).map((p, i) => ({
@@ -219,7 +226,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         summary: p.description,
         highlights: lines(p.highlights),
         keywords: p.keywords,
-        url: p.url,
+        links: linksTo(p.url, ...(p.moreUrls ?? [])),
       }))
     case 'skills':
       return (profile.skills ?? []).map((s, i) => ({
@@ -243,7 +250,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         title: c.name,
         subtitle: c.issuer,
         meta: formatDate(c.date),
-        url: c.url,
+        links: linksTo(c.url),
       }))
     case 'awards':
       return (profile.awards ?? []).map((a, i) => ({
@@ -260,7 +267,7 @@ function buildStandard(id: StandardSectionId, profile: Profile): RenderEntry[] {
         subtitle: p.publisher,
         meta: formatDate(p.releaseDate),
         summary: p.summary,
-        url: p.url,
+        links: linksTo(p.url),
       }))
     case 'references':
       return (profile.references ?? []).map((r) => ({
@@ -308,11 +315,9 @@ function buildSection(section: DocumentSection, profile: Profile): RenderSection
         meta: formatRange(e.startDate, e.endDate),
         summary: e.summary,
         highlights: lines(e.highlights),
-        url: e.url,
-        urlLabel: e.url ? readableUrl(e.url) : undefined,
+        links: linksTo(e.url),
       }))
       .filter(hasContent)
-      .map(withUrlLabel)
     if (entries.length === 0) return null
     return { ref: section.id, title: section.title ?? custom.title, layout: 'entries', entries }
   }
@@ -332,9 +337,7 @@ function buildSection(section: DocumentSection, profile: Profile): RenderSection
   // tailoring uses. Revisit when entries gain ids of their own.
   const entries = (
     section.entryIds ? all.filter((_, i) => section.entryIds?.includes(String(i))) : all
-  )
-    .filter(hasContent)
-    .map(withUrlLabel)
+  ).filter(hasContent)
   if (entries.length === 0) return null
   return { ref: id, title, layout, entries }
 }

@@ -80,6 +80,22 @@ describe('a repository written beside the stack', () => {
     expect(projects[0].url).toBe('https://github.com/ana/two')
   })
 
+  it('reads several links set on their own line, the way the template prints them', () => {
+    // Importing a resume this app produced has to give back what went in.
+    const [project] =
+      documentOf(title('Ledger | Python'), {
+        text: 'github.com/ana/ledger | ledger.app',
+        x: 40,
+        y: 664,
+        size: 10,
+        bold: false,
+        page: 1,
+      }).projects ?? []
+    expect(project.url).toBe('https://github.com/ana/ledger')
+    expect(project.moreUrls).toEqual(['https://ledger.app'])
+    expect(project.description ?? '').not.toContain('ledger.app')
+  })
+
   it('leaves a project with no link alone', () => {
     const [project] = projectsFrom('Ledger | Python, Pandas')
     expect(project.keywords).toEqual(['Python', 'Pandas'])
