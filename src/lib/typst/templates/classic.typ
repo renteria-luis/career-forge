@@ -92,6 +92,11 @@
 #let link-blue = rgb("#1155cc")
 #show link: it => text(fill: link-blue, underline(offset: 1.5pt, it))
 
+// The name and the section headings, the two things an eye scanning the page
+// lands on first. Dark enough to read as near-black body weight, coloured
+// enough that the structure separates from the text it organises.
+#let navy = rgb("#1f3864")
+
 // `tight: false` makes items use paragraph spacing, so the gap between two
 // bullets matches the gap between two paragraphs instead of being its own value.
 #set list(marker: [•], indent: 0pt, body-indent: 6pt, tight: false, spacing: gap-paragraph)
@@ -112,7 +117,7 @@
     // Paragraph spacing would otherwise be added between the title, the rule
     // and the gap below it, on top of the values set here.
     #set par(spacing: 0pt)
-    #text(size: heading-size, weight: 700, tracking: 0.06em, upper(title))
+    #text(size: heading-size, weight: 700, tracking: 0.06em, fill: navy, upper(title))
     #v(gap-rule, weak: false)
     #line(length: 100%, stroke: 0.5pt + luma(160))
     #v(gap-heading, weak: false)
@@ -182,7 +187,7 @@
 )
 
 #align(center)[
-  #block(below: 0pt)[#text(size: 1.95em, weight: 700, data.name)]
+  #block(below: 0pt)[#text(size: 1.95em, weight: 700, fill: navy, data.name)]
 
   #if "headline" in data and data.headline != none [
     #block(above: gap-paragraph, below: 0pt)[#text(size: headline-size, data.headline)]
