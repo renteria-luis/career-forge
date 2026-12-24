@@ -56,6 +56,13 @@ else touches it.
   client-side PDF libraries. Two paths mean two different documents.
 - Resume layouts stay single column with nothing in the page header or footer.
   That is what survives text extraction.
+- Nothing is set at the right margin, dates included. A reader that goes by
+  position takes whatever stands apart for a second column: right-aligned dates
+  came out of `pdftotext` after the bullets of their own job, or glued to the end
+  of another line, and only in the entries whose bullets were short. Each line is
+  one run of text, and `reading-order.test.ts` holds the template to it.
+- Check a layout change with plain `pdftotext`. Its `-layout` and `-raw` modes
+  read the broken version correctly, and so does copying from Chrome.
 
 ### Fonts
 

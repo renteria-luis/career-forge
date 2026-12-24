@@ -7,6 +7,9 @@
 // Constraints that are not style preferences:
 //   - One column. Multi-column layouts interleave when an ATS extracts text,
 //     which turns a good resume into scrambled input.
+//   - Nothing at the right margin. A date set apart from its title is a second
+//     column to a reader that goes by position: it came out after the bullets,
+//     or run into the end of another line. Each line is one run of text.
 //   - Nothing in the page header or footer. Extraction frequently drops both.
 //   - No icons or images for contact details. They extract as nothing.
 //   - Real text throughout, so the PDF carries a text layer.
@@ -82,9 +85,27 @@
   lang: "en",
   // Hyphenation splits technical terms in ways that read as typos on a resume.
   hyphenate: false,
+  // One glyph for "ti" or "ft" is two letters only to a reader that looks the
+  // glyph up. Some keep the first and drop the rest: "Sofware", "Validaton".
+  ligatures: false,
 )
 
 #set par(justify: false, leading: leading, spacing: gap-paragraph)
+
+/**
+ * Something short that moves to the next line whole instead of breaking: a date,
+ * a tool, an issuer. "GitHub" at the end of one line and "Actions" on the next
+ * is not a tool anybody searches for. Past this length it is a phrase, and
+ * holding it together would leave a hole at the end of the line above.
+ */
+#let whole(it) = {
+  let words = if type(it) == str { it } else { it.text }
+  if words.clusters().len() <= 40 { box(it) } else { it }
+}
+
+// A line may also break after a hyphen or a slash, inside a word. A reader that
+// mends hyphenation gives that back as "prerelease", and any other as "CI/ CD".
+#show regex("[^\\s]+[-/][^\\s]+"): whole
 
 // Links look like links. A reader has to be able to tell that the portfolio
 // address is clickable, and the same styling on screen and on paper is what
@@ -109,8 +130,22 @@
   if "href" in item and item.href != none { link(item.href, item.label) } else { item.label },
 )
 
-/** Between things set on one line — the contact details, links, two dates. */
-#let link-separator = [#h(0.3em)#text(fill: luma(140))[|]#h(0.3em)]
+/**
+ * Between things set on one line: a title and its dates, the contact details,
+ * links.
+ *
+ * The spaces are characters and not gaps, because a reader that goes by the
+ * characters alone runs both sides together. For the same reason nothing here
+ * holds the pipe in place when a line wraps: a word joiner would, and it is
+ * written into the text as a character of its own.
+ */
+#let separator = [ #text(fill: luma(140))[|] ]
+
+/** Puts what is there on one line, and nothing at all where nothing is. */
+#let on-one-line(..parts) = parts.pos().filter(part => part != none).join(separator)
+
+/** "Python, GitHub Actions, SQL": wraps between the items and never inside one. */
+#let listed(items) = items.map(whole).join(", ")
 
 // `tight: false` makes items use paragraph spacing, so the gap between two
 // bullets matches the gap between two paragraphs instead of being its own value.
@@ -140,38 +175,31 @@
 }
 
 #let entry(item, first) = {
-  block(above: if first { 0pt } else { gap-entry }, below: 0pt, breakable: false)[
-    #if "title" in item or "meta" in item [
-      // A project's stack, when the document sets it beside the name. Same
-      // italic as on a line of its own; only the place changes. Joined in code
-      // so no word space lands beside the pipe and it sits exactly as the
-      // contact separators do.
-      #text(weight: 700, item.at("title", default: ""))#if "titleKeywords" in item {
-        link-separator
-        text(style: "italic", size: 0.94em, item.titleKeywords.join(", "))
-      }
-      #h(1fr)
-      #text(size: 0.92em, weight: 700, item.at("meta", default: ""))
-    ]
-    // The employer and where the job was on the left; how it was worked on the
-    // right, directly under the dates so the two align in one column.
-    #if "subtitle" in item or "subtitleMeta" in item [
-      #linebreak()
-      #text(style: "italic", item.at("subtitle", default: ""))
-      #h(1fr)
-      #text(style: "italic", size: 0.92em, item.at("subtitleMeta", default: ""))
-    ]
+  let stack(keywords) = text(style: "italic", size: 0.94em, listed(keywords))
+  let lines = (
+    // The dates come straight after the title in every kind of entry, before a
+    // project's stack: a long stack wraps, and would take them down with it.
+    on-one-line(
+      if "title" in item { text(weight: 700, item.title) },
+      if "meta" in item { whole(item.meta) },
+      if "titleKeywords" in item { stack(item.titleKeywords) },
+    ),
+    // The employer, where the job was and how it was worked.
+    on-one-line(
+      if "subtitle" in item { text(style: "italic", item.subtitle) },
+      if "subtitleMeta" in item { text(style: "italic", whole(item.subtitleMeta)) },
+    ),
     // The stack a project was built with belongs with its name, not trailing
     // after the bullets where it reads as an afterthought.
-    #if "keywords" in item [
-      #linebreak()
-      #text(style: "italic", size: 0.94em, item.keywords.join(", "))
-    ]
-    #if "links" in item [
-      #linebreak()
-      #text(size: 0.92em, item.links.map(link-item).join(link-separator))
-    ]
-  ]
+    if "keywords" in item { stack(item.keywords) },
+    if "links" in item { text(size: 0.92em, on-one-line(..item.links.map(link-item))) },
+  )
+  block(
+    above: if first { 0pt } else { gap-entry },
+    below: 0pt,
+    breakable: false,
+    lines.filter(line => line != none).join(linebreak()),
+  )
   if "summary" in item {
     block(above: gap-paragraph, below: 0pt, item.summary)
   }
@@ -181,31 +209,27 @@
 }
 
 /**
- * An entry on one line: a certificate, who issued it and a link to check it,
- * with its dates at the right.
+ * An entry on one line: a certificate, who issued it, its dates and a link to
+ * check it.
  *
- * One run of text, not two columns. A parser reads the page line by line, so
- * dates in a column of their own land in the middle of any name long enough to
- * wrap beside them.
+ * The link comes last. It reads as a word, and between the issuer and the dates
+ * a parser takes that word for part of the issuer's name.
  */
 #let line-entry(item, first) = {
   let named = (
     if "title" in item { text(weight: 700, item.title) },
-    if "subtitle" in item { text(style: "italic", item.subtitle) },
+    if "subtitle" in item { text(style: "italic", whole(item.subtitle)) },
   ).filter(part => part != none).join(" - ")
-  let links = item.at("links", default: ()).map(it => text(size: 0.92em, link-item(it)))
-  block(above: if first { 0pt } else { gap-paragraph }, below: 0pt, breakable: false)[
-    #(named, ..links).filter(part => part != none).join(link-separator)
-    // When the name leaves no room, the dates go to the next line whole and
-    // still at the right. The empty box is where the line may break, and the
-    // word joiner stops it breaking after the space that does the pushing,
-    // which would leave them at the left, or halfway through one of them.
-    #if "dates" in item [
-      #box(width: 1em)#h(1fr)#sym.wj#box(
-        text(size: 0.92em, item.dates.map(date => text(weight: 700, date)).join(link-separator)),
-      )
-    ]
-  ]
+  block(
+    above: if first { 0pt } else { gap-paragraph },
+    below: 0pt,
+    breakable: false,
+    on-one-line(
+      named,
+      ..item.at("dates", default: ()).map(whole),
+      ..item.at("links", default: ()).map(it => text(size: 0.92em, link-item(it))),
+    ),
+  )
 }
 
 /** "Spanish: Native", to be run together with its neighbours on one line. */
@@ -213,7 +237,7 @@
   let label = if "title" in item {
     text(weight: 700, if "keywords" in item { item.title + ": " } else { item.title })
   }
-  let body = if "keywords" in item { item.keywords.join(", ") }
+  let body = if "keywords" in item { listed(item.keywords) }
   box[#label#body]
 }
 
@@ -221,13 +245,15 @@
   let label = if "title" in item {
     text(weight: 700, if "keywords" in item { item.title + ": " } else { item.title })
   }
-  let body = if "keywords" in item { item.keywords.join(", ") }
+  let body = if "keywords" in item { listed(item.keywords) }
   block(above: if first { 0pt } else { gap-paragraph }, below: 0pt)[#label#body]
 }
 
 // --- header -----------------------------------------------------------------
 #align(center)[
-  #block(below: 0pt)[#text(size: 1.95em, weight: 700, fill: navy, data.name)]
+  // Under twice the size of the line below it. Past that, pdfminer takes the two
+  // for separate blocks and can read the contact details ahead of the name.
+  #block(below: 0pt)[#text(size: 1.8em, weight: 700, fill: navy, data.name)]
 
   #if "headline" in data and data.headline != none [
     #block(above: gap-paragraph, below: 0pt)[#text(size: headline-size, data.headline)]
@@ -237,7 +263,7 @@
     #block(above: gap-paragraph, below: 0pt)[
       #text(
         size: 0.92em,
-        data.contacts.map(link-item).join(link-separator),
+        on-one-line(..data.contacts.map(link-item)),
       )
     ]
   ]

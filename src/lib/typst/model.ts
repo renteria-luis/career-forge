@@ -30,16 +30,16 @@ export interface RenderEntry {
   title?: string
   subtitle?: string
   /**
-   * Right-aligned on the subtitle's line, under `meta`. How a job was worked
-   * goes here — it belongs beside the employer, not appended to it, so that a
-   * reader's eye finds the dates and the arrangement in the same column.
+   * Set after the subtitle, behind a pipe. How a job was worked goes here — it
+   * belongs beside the employer, not appended to it, because "Toronto, ON,
+   * Remote" reads as three parts of one place.
    */
   subtitleMeta?: string
-  /** Right-aligned, usually a date range. */
+  /** Set after the title, behind a pipe. Usually a date range. */
   meta?: string
   /**
-   * Right-aligned like `meta`, for an entry whose dates mean different things
-   * and have to say which is which. Separated the way links are.
+   * Like `meta`, for an entry whose dates mean different things and have to say
+   * which is which.
    */
   dates?: string[]
   summary?: string
@@ -47,7 +47,7 @@ export interface RenderEntry {
   /** Comma-joined by the template; used by inline sections. */
   keywords?: string[]
   /**
-   * Comma-joined like `keywords`, but set on the title's line after a pipe
+   * Comma-joined like `keywords`, but set on the title's line, after the dates,
    * rather than on a line of its own. A project's stack, when the document
    * asks for it there.
    */
@@ -168,8 +168,8 @@ export function formatRange(start?: string, end?: string): string | undefined {
 /**
  * A certificate's dates name themselves: "Issued: Dec 2026".
  *
- * Every other date in that column is a stretch of time spent somewhere. Set as
- * a range, an issue date and an expiry would read as a three-year course.
+ * Every other date on the page is a stretch of time spent somewhere. Set as a
+ * range, an issue date and an expiry would read as a three-year course.
  */
 export function formatIssued(value?: string): string | undefined {
   const date = formatDate(value)

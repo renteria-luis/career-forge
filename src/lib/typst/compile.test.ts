@@ -184,41 +184,46 @@ describe('a certificate', () => {
       .map((line) => ({ ...line, text: line.text.replace(/\s+/g, ' ') }))
   }
 
-  it('takes one line, with its dates at the right and a link that opens', async () => {
+  it('takes one line, with its dates after the issuer and a link that opens', async () => {
     const lines = await compile('AWS Certified Cloud Practitioner')
     expect(lines.map((line) => line.text)).toEqual([
-      'AWS Certified Cloud Practitioner - Amazon Web Services | Verify Issued: Dec 2026 | Expires: Dec 2029',
+      'AWS Certified Cloud Practitioner - Amazon Web Services | Issued: Dec 2026 | Expires: Dec 2029 | Verify',
     ])
     expect(lines[0].link).toBe('https://www.credly.com/badges/a1b2')
   })
 
-  it('sends its dates down whole when the name leaves them no room', async () => {
+  it('sends down whole whatever the name leaves no room for', async () => {
     // Left to wrap like any other text, the line broke after "Issued:" and the
-    // rest of the dates started the next one at the left margin.
+    // date it announced started the next one.
     const lines = await compile(
       'A Certificate Whose Name Goes On For Long Enough '.repeat(2).trim(),
     )
     expect(lines).toHaveLength(2)
-    expect(lines[0].text).toMatch(/Amazon Web Services \| Verify$/)
-    expect(lines[1].text).toBe('Issued: Dec 2026 | Expires: Dec 2029')
-    // Still set at the right: a Letter page is 612 points across.
-    expect(lines[1].x).toBeGreaterThan(400)
+    for (const whole of ['Amazon Web Services', 'Issued: Dec 2026', 'Expires: Dec 2029']) {
+      expect(lines.filter((line) => line.text.includes(whole))).toHaveLength(1)
+    }
   })
 })
 
 describe('a project stack set beside the name', () => {
-  it('prints on the name line after a pipe', async () => {
+  it('prints on the name line, after the dates when there are any', async () => {
+    const keywords = ['Python', 'SQL']
     const { pdf } = compileResume(
-      { basics: { name: 'Ana' }, projects: [{ name: 'Ledger', keywords: ['Python', 'SQL'] }] },
+      {
+        basics: { name: 'Ana' },
+        projects: [
+          { name: 'Ledger', keywords },
+          { name: 'Catalog', keywords, startDate: '2026-01' },
+        ],
+      },
       {
         ...sampleDocument,
         options: { ...sampleDocument.options, projectStack: 'beside' },
         sections: [{ kind: 'standard', id: 'projects', visible: true }],
       },
     )
-    const { lines } = await extractLines(pdf)
-    expect(lines.map((line) => line.text.replace(/\s+/g, ' ').trim())).toContain(
-      'Ledger | Python, SQL',
-    )
+    const text = (await extractLines(pdf)).lines.map((line) => line.text)
+    expect(text).toContain('Ledger | Python, SQL')
+    expect(text).toContain('Catalog | Jan 2026 - Present | Python, SQL')
   })
 })

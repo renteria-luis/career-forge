@@ -6,6 +6,7 @@ import { loadPdfjs } from '@/lib/parse/pdfjs'
 import { useEdgeScroll } from '@/lib/editor/edge-scroll'
 import { blockAt } from '@/lib/editor/field-index'
 import { scrollingAncestor } from '@/lib/editor/follow'
+import { joinPhrases, type TextBox, type TextPiece } from '@/lib/editor/phrases'
 import type { CompiledPdf } from '@/lib/editor/use-compiled-pdf'
 import type { LayoutBlock } from '@/lib/typst/compile'
 import { RearrangeOverlay, useBlockDrag, type RearrangeMode } from './rearrange-overlay'
@@ -19,15 +20,6 @@ import { RearrangeOverlay, useBlockDrag, type RearrangeMode } from './rearrange-
  * has finished drawing, which is what makes this read as live rather than as
  * something reloading over and over.
  */
-
-/** A run of text and where it was drawn, in canvas pixels. */
-interface TextBox {
-  str: string
-  left: number
-  top: number
-  right: number
-  bottom: number
-}
 
 /** A little air above the block, so it does not sit flush against the edge. */
 const FOLLOW_MARGIN_PX = 16
@@ -112,7 +104,7 @@ export function Preview({
         // Kept alongside the pixels so a click can be answered with the words
         // under it, which is what lets the editor jump to the matching field.
         const content = await page.getTextContent()
-        const boxes: TextBox[] = []
+        const pieces: TextPiece[] = []
         for (const item of content.items) {
           if (!('str' in item) || item.str.trim() === '') continue
           const [x, y] = viewport.convertToViewportPoint(
@@ -121,10 +113,17 @@ export function Preview({
           )
           const w = (item.width as number) * scale
           const h = (item.height as number) * scale
-          boxes.push({ str: item.str, left: x, top: y - h, right: x + w, bottom: y })
+          pieces.push({
+            str: item.str,
+            font: item.fontName,
+            left: x,
+            top: y - h,
+            right: x + w,
+            bottom: y,
+          })
         }
 
-        rendered.push({ canvas, boxes, heightPt: base.height })
+        rendered.push({ canvas, boxes: joinPhrases(pieces), heightPt: base.height })
       }
 
       // Swapped in one go, so the old pages stay visible until these are ready.
