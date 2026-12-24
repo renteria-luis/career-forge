@@ -53,7 +53,7 @@ describe('importing the certificates this app printed', () => {
     expect(await roundTrip(certificate)).toEqual([certificate])
   })
 
-  it('keeps the dates of a name that left them no room on its line', async () => {
+  it('keeps together a certificate too long for its line', async () => {
     const long = {
       name: 'Google Cloud Certified Professional Machine Learning Engineer and Data Engineer',
       issuer: 'Google Cloud Training',
@@ -76,27 +76,82 @@ describe('importing the certificates this app printed', () => {
   })
 })
 
-describe('certificates written by somebody else', () => {
-  /** A heading, the lines under it, and enough body text to know its size. */
-  function certificatesFrom(...body: Partial<TextLine>[]) {
-    const line = (values: Partial<TextLine>, index: number): TextLine => ({
-      text: '',
-      x: 40,
-      y: 740 - index * 16,
-      size: 10,
-      bold: false,
-      page: 1,
-      ...values,
-    })
-    const lines = [
-      { text: 'Ana Ruiz', size: 16, bold: true },
-      { text: 'SUMMARY', size: 11, bold: true },
-      { text: 'Written as an ordinary sentence.' },
-      { text: 'CERTIFICATIONS', size: 11, bold: true },
-      ...body,
-    ].map(line)
-    return parseResume({ pages: 1, lines, imageOnly: false }).profile.certificates
+/** A heading, the lines under it, and enough body text to know its size. */
+function certificatesFrom(...body: Partial<TextLine>[]) {
+  const line = (values: Partial<TextLine>, index: number): TextLine => ({
+    text: '',
+    x: 40,
+    y: 740 - index * 16,
+    size: 10,
+    bold: false,
+    page: 1,
+    ...values,
+  })
+  const lines = [
+    { text: 'Ana Ruiz', size: 16, bold: true },
+    { text: 'SUMMARY', size: 11, bold: true },
+    { text: 'Written as an ordinary sentence.' },
+    { text: 'CERTIFICATIONS', size: 11, bold: true },
+    ...body,
+  ].map(line)
+  return parseResume({ pages: 1, lines, imageOnly: false, width: 612 }).profile.certificates
+}
+
+describe('certificates printed when the dates were set at the right', () => {
+  // Resumes made that way are still out there to be imported.
+  const title = 'AWS Certified Cloud Practitioner'
+  const name = { bold: true, boldOpening: title, link: BADGE }
+  const certificate = {
+    name: title,
+    issuer: 'Amazon Web Services',
+    date: '2026-12',
+    expiryDate: '2029-12',
+    url: BADGE,
   }
+
+  it('reads them beside the name', () => {
+    const text = `${title} - Amazon Web Services | Verify\tIssued: Dec 2026 | Expires: Dec 2029`
+    expect(certificatesFrom({ ...name, text })).toEqual([certificate])
+  })
+
+  it('reads them on a line of their own', () => {
+    expect(
+      certificatesFrom(
+        { ...name, text: `${title} - Amazon Web Services | Verify` },
+        { text: 'Issued: Dec 2026 | Expires: Dec 2029', x: 420 },
+      ),
+    ).toEqual([certificate])
+  })
+
+  it('does not take a name with bold dates at the margin for one that goes on', () => {
+    // It ends at the right margin, the way a title does when it runs out of
+    // room, and the next certificate was read as the rest of it.
+    const text = 'CKA\tIssued: Dec 2026'
+    expect(
+      certificatesFrom(
+        { text, boldOpening: text, bold: true, right: 572 },
+        { text: 'CISSP', boldOpening: 'CISSP', bold: true, right: 70 },
+      )?.map(({ name }) => name),
+    ).toEqual(['CKA', 'CISSP'])
+  })
+})
+
+describe('certificates written by somebody else', () => {
+  it('keeps short names apart when nothing but a new line does', () => {
+    // The longest line on this page is one of them. Taken for the width of the
+    // page, it was a line that had run out of room.
+    const names = ['Preparing for the Cloud Practitioner Exam', 'Google Data Analytics', 'Scrum']
+    expect(
+      certificatesFrom(
+        ...names.map((text) => ({
+          text,
+          boldOpening: text,
+          bold: true,
+          right: 40 + text.length * 5,
+        })),
+      )?.map(({ name }) => name),
+    ).toEqual(names)
+  })
 
   it('reads the issuer and the address off a second line', () => {
     expect(

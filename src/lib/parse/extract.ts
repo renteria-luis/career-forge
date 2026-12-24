@@ -21,6 +21,11 @@ export interface TextLine {
   text: string
   /** Left edge, in points from the left of the page. */
   x: number
+  /**
+   * Where the last word ends, from the left of the page. A line that stops at
+   * the margin ran out of room, and the next one finishes it.
+   */
+  right?: number
   /** Baseline, in points from the bottom of the page. */
   y: number
   /** Cap height of the tallest run on the line — a good proxy for font size. */
@@ -28,7 +33,7 @@ export interface TextLine {
   /**
    * True when the line opens in a bold face. Leading emphasis is what marks a
    * section heading or a job title; the rest of the line often is not bold —
-   * a right-aligned date sits on the same line and never is.
+   * the date beside a title usually is not.
    */
   bold: boolean
   /**
@@ -57,6 +62,8 @@ export interface ExtractedDocument {
    * a resume already chose a size, and asking them again is asking twice.
    */
   paper?: 'a4' | 'letter'
+  /** Width of the first page, in points. */
+  width?: number
 }
 
 interface Run {
@@ -64,20 +71,24 @@ interface Run {
   x: number
   y: number
   size: number
+  /** How far the run reaches, as the file's own fonts measure it. */
+  width: number
   bold: boolean
   link?: string
 }
 
 /**
- * Rough advance width of a run.
+ * Where a run ends.
  *
  * Gaps have to be measured from where the previous run ended, not where it
- * began, or every long title looks like it is followed by a column break. pdf.js
- * gives a width per item but it is unreliable for subset fonts, so this
- * approximates from the glyph count at the run's own size.
+ * began, or every long title looks like it is followed by a column break. This
+ * used to be guessed at half the type size a letter, which was off by as much
+ * as 158pt on a long bold line: it saw columns that were not there, and missed
+ * dates set at the right of a long title. The guess is only for a run that
+ * arrives with no width at all.
  */
-function estimateWidth(run: Run): number {
-  return run.str.length * run.size * 0.5
+function endOf(run: Run): number {
+  return run.x + (run.width > 0 ? run.width : run.str.length * run.size * 0.5)
 }
 
 /**
@@ -99,6 +110,9 @@ const LINE_TOLERANCE = 2.5
 
 /** A horizontal gap wider than this reads as a deliberate separation. */
 const COLUMN_GAP = 18
+
+/** A gap narrower than this share of the type size is no gap at all. */
+const WORD_GAP = 0.1
 
 /**
  * Marks a wide gap inside a line.
@@ -126,6 +140,7 @@ function groupIntoLines(runs: Run[], page: number): TextLine[] {
     return {
       text: joinRuns(ordered),
       x: ordered[0].x,
+      right: endOf(ordered[ordered.length - 1]),
       y: ordered[0].y,
       size: Math.max(...ordered.map((r) => r.size)),
       bold: ordered[0].bold,
@@ -142,9 +157,12 @@ function joinRuns(ordered: Run[]): string {
   let previous: Run | undefined
   for (const run of ordered) {
     if (previous && text !== '') {
-      const gap = run.x - (previous.x + estimateWidth(previous))
+      const gap = run.x - endOf(previous)
+      // A change of weight or colour starts a run of its own in the middle of a
+      // word. "Docker" and the comma after it touch, and are not two words.
+      const touches = previous.width > 0 && Math.abs(gap) < WORD_GAP * run.size
       if (gap > COLUMN_GAP) text += COLUMN_BREAK
-      else if (!/\s$/.test(text)) text += ' '
+      else if (!touches && !/\s$/.test(text)) text += ' '
     }
     text += run.str
     previous = run
@@ -212,12 +230,14 @@ export async function extractLines(bytes: Uint8Array): Promise<ExtractedDocument
 async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
   const lines: TextLine[] = []
   let paper: 'a4' | 'letter' | undefined
+  let pageWidth: number | undefined
 
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
     const page = await doc.getPage(pageNumber)
     if (pageNumber === 1) {
       const [, , width, height] = page.view as number[]
       paper = detectPaper(width, height)
+      pageWidth = width
     }
     const content = await page.getTextContent()
     // Text extraction alone never loads the fonts, so weight lookups all come
@@ -245,6 +265,7 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
         x,
         y,
         size: item.height as number,
+        width: item.width as number,
         bold,
         link: links.find((link) => covers(link, x, y))?.url,
       })
@@ -260,5 +281,6 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
     // useful than handing back an empty profile as though parsing succeeded.
     imageOnly: lines.length === 0,
     paper,
+    width: pageWidth,
   }
 }
