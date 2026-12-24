@@ -160,6 +160,52 @@ describe('project links', () => {
   })
 })
 
+describe('a certificate', () => {
+  const compile = async (name: string) => {
+    const { pdf } = compileResume(
+      {
+        basics: { name: 'Ana' },
+        certificates: [
+          {
+            name,
+            issuer: 'Amazon Web Services',
+            date: '2026-12',
+            expiryDate: '2029-12',
+            url: 'https://www.credly.com/badges/a1b2',
+          },
+        ],
+      },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'certificates', visible: true }] },
+    )
+    const { lines } = await extractLines(pdf)
+    const heading = lines.findIndex((line) => line.text === 'CERTIFICATIONS')
+    return lines
+      .slice(heading + 1)
+      .map((line) => ({ ...line, text: line.text.replace(/\s+/g, ' ') }))
+  }
+
+  it('takes one line, with its dates at the right and a link that opens', async () => {
+    const lines = await compile('AWS Certified Cloud Practitioner')
+    expect(lines.map((line) => line.text)).toEqual([
+      'AWS Certified Cloud Practitioner - Amazon Web Services | Verify Issued: Dec 2026 | Expires: Dec 2029',
+    ])
+    expect(lines[0].link).toBe('https://www.credly.com/badges/a1b2')
+  })
+
+  it('sends its dates down whole when the name leaves them no room', async () => {
+    // Left to wrap like any other text, the line broke after "Issued:" and the
+    // rest of the dates started the next one at the left margin.
+    const lines = await compile(
+      'A Certificate Whose Name Goes On For Long Enough '.repeat(2).trim(),
+    )
+    expect(lines).toHaveLength(2)
+    expect(lines[0].text).toMatch(/Amazon Web Services \| Verify$/)
+    expect(lines[1].text).toBe('Issued: Dec 2026 | Expires: Dec 2029')
+    // Still set at the right: a Letter page is 612 points across.
+    expect(lines[1].x).toBeGreaterThan(400)
+  })
+})
+
 describe('a project stack set beside the name', () => {
   it('prints on the name line after a pipe', async () => {
     const { pdf } = compileResume(

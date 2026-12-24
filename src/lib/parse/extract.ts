@@ -2,6 +2,7 @@ import type * as PdfjsModule from 'pdfjs-dist'
 import { loadPdfjs, pdfjsAssetUrls } from './pdfjs'
 
 type PdfjsDocument = Awaited<ReturnType<typeof PdfjsModule.getDocument>['promise']>
+type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>
 
 /**
  * Turns a PDF into positioned lines of text.
@@ -30,6 +31,19 @@ export interface TextLine {
    * a right-aligned date sits on the same line and never is.
    */
   bold: boolean
+  /**
+   * The words the line opens with in bold, up to the first that are not.
+   *
+   * Where the weight changes is where a name ends, and sometimes it is the only
+   * thing that says so: a certificate's name can hold the same hyphen that sets
+   * its issuer apart.
+   */
+  boldOpening?: string
+  /**
+   * The web address the line links to, when it links to one. A link that reads
+   * as a word, like "Verify" or "Portfolio", keeps its address out of the text.
+   */
+  link?: string
   page: number
 }
 
@@ -51,6 +65,7 @@ interface Run {
   y: number
   size: number
   bold: boolean
+  link?: string
 }
 
 /**
@@ -106,30 +121,70 @@ function groupIntoLines(runs: Run[], page: number): TextLine[] {
 
   return rows.map((row) => {
     const ordered = [...row].sort((a, b) => a.x - b.x)
-    let text = ''
-    let previous: Run | undefined
-    for (const run of ordered) {
-      if (previous && text !== '') {
-        const gap = run.x - (previous.x + estimateWidth(previous))
-        if (gap > COLUMN_GAP) text += COLUMN_BREAK
-        else if (!/\s$/.test(text)) text += ' '
-      }
-      text += run.str
-      previous = run
-    }
+    const light = ordered.findIndex((run) => !run.bold)
+    const opening = light < 0 ? ordered : ordered.slice(0, light)
     return {
-      // Collapse runs of whitespace but keep column breaks intact.
-      text: text
-        .replace(/[^\S\t]+/g, ' ')
-        .replace(/ ?\t+ ?/g, COLUMN_BREAK)
-        .trim(),
+      text: joinRuns(ordered),
       x: ordered[0].x,
       y: ordered[0].y,
       size: Math.max(...ordered.map((r) => r.size)),
       bold: ordered[0].bold,
+      boldOpening: opening.length > 0 ? joinRuns(opening) : undefined,
+      link: ordered.find((run) => run.link)?.link,
       page,
     }
   })
+}
+
+/** Reads runs off one line, left to right, marking the wide gaps between them. */
+function joinRuns(ordered: Run[]): string {
+  let text = ''
+  let previous: Run | undefined
+  for (const run of ordered) {
+    if (previous && text !== '') {
+      const gap = run.x - (previous.x + estimateWidth(previous))
+      if (gap > COLUMN_GAP) text += COLUMN_BREAK
+      else if (!/\s$/.test(text)) text += ' '
+    }
+    text += run.str
+    previous = run
+  }
+  // Collapse runs of whitespace but keep column breaks intact.
+  return text
+    .replace(/[^\S\t]+/g, ' ')
+    .replace(/ ?\t+ ?/g, COLUMN_BREAK)
+    .trim()
+}
+
+/** A link on the page: where it goes, and the area that opens it. */
+interface PageLink {
+  url: string
+  /** Left, bottom, right and top, in the same points the runs are placed in. */
+  rect: number[]
+}
+
+/**
+ * The web addresses a page links to.
+ *
+ * Text extraction hands back the words of a link and never where they go, which
+ * lost nothing while every link here printed its own address.
+ */
+async function readLinks(page: PdfjsPage): Promise<PageLink[]> {
+  try {
+    const annotations = (await page.getAnnotations()) as Partial<PageLink>[]
+    return annotations.flatMap(({ url, rect }) =>
+      rect && /^https?:/i.test(url ?? '') ? [{ url: url!, rect }] : [],
+    )
+  } catch {
+    // Like weight, a hint and never a requirement. A resume is worth reading
+    // without its links.
+    return []
+  }
+}
+
+/** True when a run starts inside a link. Its baseline is the link's lower edge. */
+function covers({ rect: [left, bottom, right, top] }: PageLink, x: number, y: number): boolean {
+  return x >= left - 1 && x < right && y >= bottom - 1 && y < top
 }
 
 /** A4 is 595x842pt and Letter 612x792pt; a few points of slack covers rounding. */
@@ -168,6 +223,7 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
     // Text extraction alone never loads the fonts, so weight lookups all come
     // back empty. Walking the operator list is what populates them.
     await page.getOperatorList()
+    const links = await readLinks(page)
     const runs: Run[] = []
 
     for (const item of content.items) {
@@ -182,12 +238,15 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
       } catch {
         // Font not resolvable. Weight is a hint, never a requirement.
       }
+      const x = item.transform[4] as number
+      const y = item.transform[5] as number
       runs.push({
         str: item.str,
-        x: item.transform[4] as number,
-        y: item.transform[5] as number,
+        x,
+        y,
         size: item.height as number,
         bold,
+        link: links.find((link) => covers(link, x, y))?.url,
       })
     }
 

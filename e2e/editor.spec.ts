@@ -18,6 +18,13 @@ async function returnToForm(page: import('@playwright/test').Page) {
   if (await toggle.isVisible()) await toggle.click()
 }
 
+/** Turns on a section a new document does not start with, and goes back to it. */
+async function addSection(page: import('@playwright/test').Page, id: string) {
+  await page.getByRole('tab', { name: 'layout' }).click()
+  await page.getByLabel('Add a section').selectOption(id)
+  await page.getByRole('tab', { name: 'content' }).click()
+}
+
 /** The form's blocks, top to bottom, as the anchor ids the index rail uses. */
 async function formBlockOrder(page: import('@playwright/test').Page) {
   return page
@@ -157,6 +164,32 @@ test.describe('editing', () => {
     await expect(
       page.locator('#section-projects').getByRole('textbox', { name: 'Link 2' }),
     ).toHaveValue('https://ana.dev/ledger', { timeout: 15_000 })
+  })
+
+  test('a certificate takes an expiry and a link that proves it', async ({ page }) => {
+    // The schema held a link and the page printed it, and the form had no input
+    // for it: the only way to have one was to import it.
+    await page.goto('/editor')
+    await addSection(page, 'certificates')
+    const certificates = page.locator('#section-certifications')
+    await certificates.getByRole('button', { name: 'Add a certification' }).click()
+    await certificates.getByLabel('Name').fill('AWS Certified Cloud Practitioner')
+    await certificates.getByLabel('Issued by').fill('Amazon Web Services')
+    await certificates.getByLabel('Issued', { exact: true }).fill('2026-12')
+    await certificates.getByLabel('Expires').fill('2029-12')
+    await certificates.getByLabel('Badge or verification link').fill('credly.com/badges/a1b2')
+    await expect(page.locator(status)).toContainText('compiled in', { timeout: 15_000 })
+
+    // Out of the draft and through the schema, which drops any field it does
+    // not know without a word.
+    await page.reload()
+    await expect(certificates.getByLabel('Issued', { exact: true })).toHaveValue('2026-12', {
+      timeout: 15_000,
+    })
+    await expect(certificates.getByLabel('Expires')).toHaveValue('2029-12')
+    await expect(certificates.getByLabel('Badge or verification link')).toHaveValue(
+      'https://credly.com/badges/a1b2',
+    )
   })
 
   test('settings rename a heading and move the stack, and both survive a reload', async ({
@@ -439,6 +472,43 @@ test.describe('preview navigation', () => {
     await expect
       .poll(() => page.evaluate(() => document.activeElement?.getAttribute('name')))
       .toBe('basics.name')
+  })
+
+  test('a click opens the entry it landed on, not the first that reads the same', async ({
+    page,
+  }) => {
+    // Both lines end in "Issued: Dec 2026". Matched on the words alone, a click
+    // on the second one opened the first.
+    let layout: { id: string; page: number; y: number }[] = []
+    page.on('response', (response) => {
+      if (response.url().endsWith('/api/compile') && response.ok())
+        layout = JSON.parse(response.headers()['x-layout'] ?? '[]')
+    })
+
+    await page.goto('/editor')
+    await addSection(page, 'certificates')
+    const certificates = page.locator('#section-certifications')
+    for (const [index, name] of ['Cloud Practitioner', 'AI Practitioner'].entries()) {
+      await certificates.getByRole('button', { name: 'Add a certification' }).click()
+      await certificates.getByLabel('Name').nth(index).fill(name)
+      await certificates.getByLabel('Issued', { exact: true }).nth(index).fill('2026-12')
+    }
+    const second = () => layout.find((block) => block.id === 'certificates.1')
+    await expect.poll(second, { timeout: 15_000 }).toBeDefined()
+
+    // Repeated because the page on screen can be one compile behind the layout.
+    await expect(async () => {
+      await revealPreview(page)
+      const canvas = page.locator('canvas').first()
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('The preview did not render.')
+      // Dates end at the right margin, and Letter is 792 points tall.
+      const y = ((second()!.y + 3) / 792) * box.height
+      await canvas.click({ position: { x: box.width * 0.93, y } })
+      await expect(certificates.getByLabel('Issued', { exact: true }).nth(1)).toBeFocused({
+        timeout: 1_000,
+      })
+    }).toPass({ timeout: 15_000 })
   })
 })
 

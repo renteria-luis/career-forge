@@ -237,6 +237,38 @@ describe('projects', () => {
   })
 })
 
+describe('certificates', () => {
+  const withCertificate = (certificate: Record<string, unknown>) =>
+    buildRenderModel(
+      { certificates: [{ name: 'CKA', ...certificate }] },
+      { ...sampleDocument, sections: [{ kind: 'standard', id: 'certificates', visible: true }] },
+    ).sections[0].entries[0]
+
+  it('says which date is which', () => {
+    // "Dec 2026 - Dec 2029" is how a job reads, and a certificate is not three
+    // years of anything.
+    expect(withCertificate({ date: '2026-12', expiryDate: '2029-12' }).dates).toEqual([
+      'Issued: Dec 2026',
+      'Expires: Dec 2029',
+    ])
+  })
+
+  it('leaves out the date nobody gave', () => {
+    // Plenty of certificates never expire, and saying nothing is the answer.
+    expect(withCertificate({ date: '2026-12' }).dates).toEqual(['Issued: Dec 2026'])
+    expect(withCertificate({ expiryDate: '2029-12' }).dates).toEqual(['Expires: Dec 2029'])
+    expect(withCertificate({}).dates).toBeUndefined()
+  })
+
+  it('prints a word for the link instead of its address', () => {
+    // A badge lives at a random identifier: sixty characters nobody can read,
+    // on a line that has an issuer and two dates to fit.
+    const url = 'https://www.credly.com/badges/a1b2c3d4-e5f6-7890-abcd-ef1234567890'
+    expect(withCertificate({ url }).links).toEqual([{ label: 'Verify', href: url }])
+    expect(withCertificate({}).links).toBeUndefined()
+  })
+})
+
 describe('empty entries', () => {
   it('drops an entry that would print nothing', () => {
     // The editor opens with a blank role so there is somewhere to type. It must

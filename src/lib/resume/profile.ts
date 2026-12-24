@@ -173,8 +173,16 @@ export const award = z.object({
 
 export const certificate = z.object({
   name: text(),
+  /** When it was issued, under the name the standard gives it. */
   date: date(),
+  /**
+   * When it stops being valid. Not a JSON Resume field, and kept on the entry
+   * for the reason `arrangement` is. Absent means nobody said, which is not the
+   * same as never, so the page stays silent about it.
+   */
+  expiryDate: date(),
   issuer: text(),
+  /** The badge, or the page that confirms it to whoever wants to check. */
   url: url(),
 })
 

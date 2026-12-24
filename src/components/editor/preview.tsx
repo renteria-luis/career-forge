@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFDocumentLoadingTask } from 'pdfjs-dist'
 import { loadPdfjs } from '@/lib/parse/pdfjs'
 import { useEdgeScroll } from '@/lib/editor/edge-scroll'
+import { blockAt } from '@/lib/editor/field-index'
 import { scrollingAncestor } from '@/lib/editor/follow'
 import type { CompiledPdf } from '@/lib/editor/use-compiled-pdf'
 import type { LayoutBlock } from '@/lib/typst/compile'
@@ -47,10 +48,11 @@ export function Preview({
 }: {
   compiled: CompiledPdf
   /**
-   * Called with the text under a click and how far along it the pointer was,
-   * from 0 to 1, so the editor can find the field it came from.
+   * Called with the text under a click, how far along it the pointer was, from
+   * 0 to 1, and the block it was drawn in, so the editor can find the field it
+   * came from.
    */
-  onSelectField?: (text: string, at: number) => void
+  onSelectField?: (text: string, at: number, block?: string) => void
   /** When set, blocks can be dragged into a new order on the page. */
   rearrange?: RearrangeMode
   onReorder?: (fromId: string, toId: string) => void
@@ -189,6 +191,7 @@ export function Preview({
           <CanvasFrame
             key={index}
             page={rendered}
+            blocks={compiled.blocks}
             number={index + 1}
             total={pages.length}
             onSelectField={rearrange ? undefined : onSelectField}
@@ -213,15 +216,17 @@ export function Preview({
 /** Mounts an already-drawn canvas, so drawing never blocks the paint. */
 function CanvasFrame({
   page,
+  blocks,
   number,
   total,
   onSelectField,
   overlay,
 }: {
   page: RenderedPage
+  blocks: LayoutBlock[]
   number: number
   total: number
-  onSelectField?: (text: string, at: number) => void
+  onSelectField?: (text: string, at: number, block?: string) => void
   overlay?: React.ReactNode
 }) {
   const holder = useRef<HTMLDivElement>(null)
@@ -255,7 +260,10 @@ function CanvasFrame({
     // once — an employer and the place beside it, or both ends of a date range
     // — and this is the only thing that says which of them was meant.
     const span = hit.right - hit.left
-    onSelectField(hit.str, span > 0 ? (x - hit.left) / span : 0)
+    // From the baseline of the run rather than the pointer. A block starts level
+    // with its capitals, and the box around a line reaches a little above them.
+    const baseline = (hit.bottom / page.canvas.height) * page.heightPt
+    onSelectField(hit.str, span > 0 ? (x - hit.left) / span : 0, blockAt(blocks, number, baseline))
   }
 
   return (

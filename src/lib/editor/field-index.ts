@@ -1,6 +1,13 @@
 import type { Profile } from '@/lib/resume/profile'
 import { ARRANGEMENT_LABELS } from '@/lib/resume/arrangements'
-import { formatDate, formatRange } from '@/lib/typst/model'
+import type { LayoutBlock } from '@/lib/typst/compile'
+import {
+  VERIFY_LABEL,
+  formatDate,
+  formatExpiry,
+  formatIssued,
+  formatRange,
+} from '@/lib/typst/model'
 
 /**
  * Finds the form field a line of the rendered PDF came from.
@@ -102,7 +109,13 @@ export function buildFieldIndex(profile: Profile): FieldEntry[] {
   profile.certificates?.forEach((certificate, index) => {
     add(`certificates.${index}.name`, certificate.name)
     add(`certificates.${index}.issuer`, certificate.issuer)
+    // Each date is drawn with its label, and a click on "Issued" means the date
+    // as much as one on the month does.
+    add(`certificates.${index}.date`, formatIssued(certificate.date))
     add(`certificates.${index}.date`, formatDate(certificate.date))
+    add(`certificates.${index}.expiryDate`, formatExpiry(certificate.expiryDate))
+    add(`certificates.${index}.expiryDate`, formatDate(certificate.expiryDate))
+    if (certificate.url) add(`certificates.${index}.url`, VERIFY_LABEL)
   })
 
   return entries
@@ -146,8 +159,33 @@ function segmentsOf(text: string): Segment[] {
  * `at` is where along the run the pointer landed, from 0 to 1. It is what tells
  * the employer from the place beside it, and the start of a date range from its
  * end — the run alone cannot say which half was meant.
+ *
+ * `block` is the entry the run was drawn in, and its fields are tried first. A
+ * page repeats itself: a degree ends the month a certificate is issued, and
+ * every certificate with a link says "Verify". On the words alone the first of
+ * them opened, whichever one was clicked.
  */
-export function findField(index: FieldEntry[], clicked: string, at?: number): string | undefined {
+export function findField(
+  index: FieldEntry[],
+  clicked: string,
+  at?: number,
+  block?: string,
+): string | undefined {
+  const own = block ? index.filter((entry) => entry.path.startsWith(`${block}.`)) : []
+  return matchRun(own, clicked, at) ?? matchRun(index, clicked, at)
+}
+
+/**
+ * The block drawn at a height on a page: the last one to start above it.
+ *
+ * An entry that runs onto a second page has no marker there, so what opens that
+ * page still belongs to the last block of the one before.
+ */
+export function blockAt(blocks: LayoutBlock[], page: number, y: number): string | undefined {
+  return blocks.findLast((block) => block.page < page || (block.page === page && block.y <= y))?.id
+}
+
+function matchRun(index: FieldEntry[], clicked: string, at?: number): string | undefined {
   const parts = segmentsOf(clicked)
 
   // With a position and something to choose between, the piece under the

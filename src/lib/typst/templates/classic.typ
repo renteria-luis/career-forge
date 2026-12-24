@@ -109,7 +109,7 @@
   if "href" in item and item.href != none { link(item.href, item.label) } else { item.label },
 )
 
-/** Between links set on one line — the contact details, a project's links. */
+/** Between things set on one line — the contact details, links, two dates. */
 #let link-separator = [#h(0.3em)#text(fill: luma(140))[|]#h(0.3em)]
 
 // `tight: false` makes items use paragraph spacing, so the gap between two
@@ -180,6 +180,34 @@
   }
 }
 
+/**
+ * An entry on one line: a certificate, who issued it and a link to check it,
+ * with its dates at the right.
+ *
+ * One run of text, not two columns. A parser reads the page line by line, so
+ * dates in a column of their own land in the middle of any name long enough to
+ * wrap beside them.
+ */
+#let line-entry(item, first) = {
+  let named = (
+    if "title" in item { text(weight: 700, item.title) },
+    if "subtitle" in item { text(style: "italic", item.subtitle) },
+  ).filter(part => part != none).join(" - ")
+  let links = item.at("links", default: ()).map(it => text(size: 0.92em, link-item(it)))
+  block(above: if first { 0pt } else { gap-paragraph }, below: 0pt, breakable: false)[
+    #(named, ..links).filter(part => part != none).join(link-separator)
+    // When the name leaves no room, the dates go to the next line whole and
+    // still at the right. The empty box is where the line may break, and the
+    // word joiner stops it breaking after the space that does the pushing,
+    // which would leave them at the left, or halfway through one of them.
+    #if "dates" in item [
+      #box(width: 1em)#h(1fr)#sym.wj#box(
+        text(size: 0.92em, item.dates.map(date => text(weight: 700, date)).join(link-separator)),
+      )
+    ]
+  ]
+}
+
 /** "Spanish: Native", to be run together with its neighbours on one line. */
 #let joined-entry(item) = {
   let label = if "title" in item {
@@ -227,6 +255,10 @@
   ] else if section.layout == "inline" [
     #for (i, item) in section.entries.enumerate() [
       #mark(item.at("ref", default: none))#inline-entry(item, i == 0)
+    ]
+  ] else if section.layout == "lines" [
+    #for (i, item) in section.entries.enumerate() [
+      #mark(item.at("ref", default: none))#line-entry(item, i == 0)
     ]
   ] else if section.layout == "joined" [
     #block(above: 0pt, below: 0pt)[

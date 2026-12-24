@@ -678,15 +678,27 @@ export const ProfileForm = memo(function ProfileForm({
                   onMove={(direction) => certificates.move(index, index + direction)}
                 >
                   <Field label="Name" {...register(`certificates.${index}.name`)} />
+                  <Field label="Issued by" {...register(`certificates.${index}.issuer`)} />
                   <div className="grid gap-3 @md:grid-cols-2">
-                    <Field label="Issued by" {...register(`certificates.${index}.issuer`)} />
                     <Field
-                      label="Date"
+                      label="Issued"
                       placeholder="2025-04"
                       error={errors.certificates?.[index]?.date?.message}
                       {...register(`certificates.${index}.date`)}
                     />
+                    <Field
+                      label="Expires"
+                      placeholder="2028-04"
+                      error={errors.certificates?.[index]?.expiryDate?.message}
+                      {...register(`certificates.${index}.expiryDate`)}
+                    />
                   </div>
+                  <Field
+                    label="Badge or verification link"
+                    placeholder="credly.com/badges/your-badge"
+                    error={errors.certificates?.[index]?.url?.message}
+                    {...register(`certificates.${index}.url`)}
+                  />
                 </EntryCard>
               ))}
             </ul>

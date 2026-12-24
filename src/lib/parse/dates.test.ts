@@ -47,6 +47,23 @@ describe('parseDateRange', () => {
     expect(range?.current).toBe(current)
   })
 
+  it.each([
+    // As the template sets it, and as LinkedIn writes it.
+    ['Issued: Dec 2026 | Expires: Dec 2029', '2026-12', '2029-12'],
+    ['Issued Dec 2026 · Expires Dec 2029', '2026-12', '2029-12'],
+    ['Issued on 12/2026, valid until 12/2029', '2026-12', '2029-12'],
+    ['Issued: 2026', '2026', undefined],
+    // On its own an expiry is still the end, not the start it used to be read as.
+    ['Expires: Dec 2029', undefined, '2029-12'],
+    ['Emitido: dic. 2026 | Vence: dic. 2029', '2026-12', '2029-12'],
+    ['Válido hasta diciembre 2029', undefined, '2029-12'],
+  ])('reads the labels in %s', (line, issued, expires) => {
+    const range = parseDateRange(line)
+    expect(range).toMatchObject({ labelled: true, matched: line })
+    expect(range?.startDate).toBe(issued)
+    expect(range?.endDate).toBe(expires)
+  })
+
   it('finds the range inside a full entry line', () => {
     // This is the shape the extractor actually produces: title, wide gap, date.
     const range = parseDateRange('Senior ML Engineer Feb 2023 – Present')
