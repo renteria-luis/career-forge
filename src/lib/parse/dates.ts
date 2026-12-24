@@ -12,6 +12,11 @@ export interface DateRange {
   endDate?: string
   /** True when the range explicitly said the role is ongoing. */
   current: boolean
+  /**
+   * True when the dates said what they were: "Issued …", "Expires …". The end
+   * of one of these is an expiry, not the end of time spent somewhere.
+   */
+  labelled?: boolean
   /** The matched substring, so callers can strip it off the line. */
   matched: string
 }
@@ -101,6 +106,18 @@ export function parseDatePart(input: string): string | undefined {
  * a bare end date.
  */
 export function parseDateRange(line: string): DateRange | undefined {
+  const labelled = LABELLED.exec(line)
+  if (labelled) {
+    const [matched, issued, expiresAfter, expiresAlone] = labelled
+    return {
+      startDate: parseDatePart(issued ?? ''),
+      endDate: parseDatePart(expiresAfter ?? expiresAlone ?? ''),
+      current: false,
+      labelled: true,
+      matched,
+    }
+  }
+
   // Work over the tail of the line first: dates sit on the right in most
   // layouts, and job titles sometimes contain years ("Web 2.0 Lead").
   const candidates = findRangeCandidates(line)
@@ -142,6 +159,19 @@ const DATE_TOKEN =
   `|(?:19|20)\\d{2}-(?:0[1-9]|1[0-2])\\b` +
   `|\\b\\d{1,2}[/.-]\\d{4}` +
   `|\\b(?:19|20)\\d{2}\\b)`
+
+/**
+ * Dates that say what they are: "Issued: Dec 2026 | Expires: Dec 2029".
+ *
+ * That is how the template sets a certificate's and how most resumes write
+ * them. Read as loose dates only the first was taken, and the words and the
+ * expiry were left behind on the end of the issuer.
+ */
+const ISSUED = `\\b(?:issued|emitid[oa])(?:\\s+(?:on|en))?\\s*:?\\s*(${DATE_TOKEN})`
+const EXPIRES =
+  `\\b(?:expires|valid\\s+(?:until|through)|vence|v[aá]lid[oa]\\s+hasta)` +
+  `(?:\\s+(?:on|en))?\\s*:?\\s*(${DATE_TOKEN})`
+const LABELLED = new RegExp(`${ISSUED}(?:[\\s|·•,;–—-]*${EXPIRES})?|${EXPIRES}`, 'i')
 
 interface Candidate {
   matched: string

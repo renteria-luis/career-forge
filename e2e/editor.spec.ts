@@ -18,6 +18,13 @@ async function returnToForm(page: import('@playwright/test').Page) {
   if (await toggle.isVisible()) await toggle.click()
 }
 
+/** Turns on a section a new document does not start with, and goes back to it. */
+async function addSection(page: import('@playwright/test').Page, id: string) {
+  await page.getByRole('tab', { name: 'layout' }).click()
+  await page.getByLabel('Add a section').selectOption(id)
+  await page.getByRole('tab', { name: 'content' }).click()
+}
+
 /** The form's blocks, top to bottom, as the anchor ids the index rail uses. */
 async function formBlockOrder(page: import('@playwright/test').Page) {
   return page
@@ -157,6 +164,32 @@ test.describe('editing', () => {
     await expect(
       page.locator('#section-projects').getByRole('textbox', { name: 'Link 2' }),
     ).toHaveValue('https://ana.dev/ledger', { timeout: 15_000 })
+  })
+
+  test('a certificate takes an expiry and a link that proves it', async ({ page }) => {
+    // The schema held a link and the page printed it, and the form had no input
+    // for it: the only way to have one was to import it.
+    await page.goto('/editor')
+    await addSection(page, 'certificates')
+    const certificates = page.locator('#section-certifications')
+    await certificates.getByRole('button', { name: 'Add a certification' }).click()
+    await certificates.getByLabel('Name').fill('AWS Certified Cloud Practitioner')
+    await certificates.getByLabel('Issued by').fill('Amazon Web Services')
+    await certificates.getByLabel('Issued', { exact: true }).fill('2026-12')
+    await certificates.getByLabel('Expires').fill('2029-12')
+    await certificates.getByLabel('Badge or verification link').fill('credly.com/badges/a1b2')
+    await expect(page.locator(status)).toContainText('compiled in', { timeout: 15_000 })
+
+    // Out of the draft and through the schema, which drops any field it does
+    // not know without a word.
+    await page.reload()
+    await expect(certificates.getByLabel('Issued', { exact: true })).toHaveValue('2026-12', {
+      timeout: 15_000,
+    })
+    await expect(certificates.getByLabel('Expires')).toHaveValue('2029-12')
+    await expect(certificates.getByLabel('Badge or verification link')).toHaveValue(
+      'https://credly.com/badges/a1b2',
+    )
   })
 
   test('settings rename a heading and move the stack, and both survive a reload', async ({

@@ -154,6 +154,31 @@ function splitTitle(text: string): { title?: string; subtitle?: string } {
   return { title: text.trim() || undefined }
 }
 
+/**
+ * The words a link to a certificate's proof is set in, at the end of its line.
+ * They belong to the link, and left there they read as part of the issuer.
+ */
+const PROOF_WORDS =
+  /(?:,|\s[|·•–—-])\s+(?:verify|(?:view|show|see)\s+(?:credential|certificate|badge))$/i
+
+/**
+ * Splits a certificate's line where its name stops being bold.
+ *
+ * "AWS Certified Solutions Architect - Associate - Amazon Web Services" has the
+ * same hyphen inside the name and after it, and nothing in the words says which
+ * one ends it. The weight of the type does. Without a change of weight to go by
+ * the first separator is still the best guess there is.
+ */
+function splitCertificate(text: string, line: TextLine): { title?: string; subtitle?: string } {
+  const opening = text.replace(PROOF_WORDS, '')
+  const name = line.boldOpening
+  const issuer =
+    name && opening.startsWith(name)
+      ? /^(?:,|\s[|·•–—-])\s+(.+)$/.exec(opening.slice(name.length))
+      : null
+  return issuer ? { title: name, subtitle: issuer[1] } : splitTitle(opening)
+}
+
 interface RawEntry {
   title?: string
   subtitle?: string
@@ -174,6 +199,10 @@ interface RawEntry {
   url?: string
   /** Further addresses set beside it on that line, separated by pipes. */
   moreUrls?: string[]
+  /** Where the entry links to, when the link reads as a word instead. */
+  link?: string
+  /** Set only by dates that said they were an expiry. */
+  expiryDate?: string
   /** Opened by a bold line that carried its own date. */
   datedTitle?: boolean
 }
@@ -284,7 +313,12 @@ function joinDanglingLines(lines: TextLine[]): TextLine[] {
   return joined
 }
 
-function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
+function groupEntries(
+  rawLines: TextLine[],
+  bodySize: number,
+  /** Takes the opening line apart. A section that writes it its own way brings its own. */
+  split: (text: string, line: TextLine) => { title?: string; subtitle?: string } = splitTitle,
+): RawEntry[] {
   const lines = joinDanglingLines(rawLines)
   const entries: RawEntry[] = []
   let current: RawEntry | undefined
@@ -327,6 +361,20 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
     }
 
     const { left, date } = splitColumns(text)
+
+    /**
+     * Labelled dates with a line to themselves finish the entry above.
+     *
+     * A certificate whose name leaves no room for them sends them down to the
+     * next line. Only labelled ones: a bare date on its own line opens the next
+     * entry in as many layouts as it closes the last one.
+     */
+    if (date?.labelled && left === '' && current?.title && !current.startDate) {
+      current.startDate = date.startDate
+      current.expiryDate = date.endDate
+      continue
+    }
+
     /**
      * The line under a dated title can carry a date of its own:
      * "Fanshawe College, London, ON" with "Expected December 2026" set to the
@@ -344,17 +392,20 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
     if (opensEntry) {
       if (current) entries.push(current)
       bulletX = undefined
-      const { title, subtitle } = splitTitle(
+      const { title, subtitle } = split(
         left
           .replace(/[|·—–,]\s*$/, '')
           .replace(/^[|·—–,]\s*/, '')
           .trim(),
+        line,
       )
       current = {
         title,
         subtitle,
         startDate: date?.startDate,
         endDate: date?.endDate,
+        expiryDate: date?.labelled ? date.endDate : undefined,
+        link: line.link,
         highlights: [],
         datedTitle: Boolean(date) && line.bold,
       }
@@ -362,6 +413,7 @@ function groupEntries(rawLines: TextLine[], bodySize: number): RawEntry[] {
     }
 
     if (!current) current = { highlights: [] }
+    current.link ??= line.link
     // The line under a job title is the employer, with anything right-aligned
     // beside it — where the job was, or how it was worked. Only the left column
     // decides whether this reads as a name at all; the whole line is kept so
@@ -663,7 +715,11 @@ export function parseResume(document: ExtractedDocument): ParseResult {
         entryCount = profile.languages.length
         break
       default: {
-        const entries = groupEntries(section.lines, bodySize)
+        const entries = groupEntries(
+          section.lines,
+          bodySize,
+          section.id === 'certificates' ? splitCertificate : undefined,
+        )
         entryCount = entries.length
         assignEntries(profile, section.id, entries)
       }
@@ -760,6 +816,8 @@ function assignEntries(profile: Profile, id: StandardSectionId | null, entries: 
         name: e.title,
         issuer: e.subtitle,
         date: e.startDate,
+        expiryDate: e.expiryDate,
+        url: e.link ?? e.url,
       }))
       break
     case 'awards':

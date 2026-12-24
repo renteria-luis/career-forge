@@ -97,6 +97,10 @@ straight into the headline below it and loses the line structure the parser
 depends on. Font weight needs the operator list walked first, because text
 extraction alone never loads fonts.
 
+Where a link goes is not in the text either, so the page's link annotations are
+read beside it. A certificate prints "Verify" rather than sixty characters of
+badge identifier, and importing that page has to give the address back.
+
 Parsing is deterministic — vocabulary and typography, no model. The same code
 answers "what did this resume say" for an import and "what would a machine make
 of this resume" for the ATS check, and those have to be one answer. A model that

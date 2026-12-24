@@ -1,6 +1,12 @@
 import type { Profile } from '@/lib/resume/profile'
 import { ARRANGEMENT_LABELS } from '@/lib/resume/arrangements'
-import { formatDate, formatRange } from '@/lib/typst/model'
+import {
+  VERIFY_LABEL,
+  formatDate,
+  formatExpiry,
+  formatIssued,
+  formatRange,
+} from '@/lib/typst/model'
 
 /**
  * Finds the form field a line of the rendered PDF came from.
@@ -102,7 +108,13 @@ export function buildFieldIndex(profile: Profile): FieldEntry[] {
   profile.certificates?.forEach((certificate, index) => {
     add(`certificates.${index}.name`, certificate.name)
     add(`certificates.${index}.issuer`, certificate.issuer)
+    // Each date is drawn with its label, and a click on "Issued" means the date
+    // as much as one on the month does.
+    add(`certificates.${index}.date`, formatIssued(certificate.date))
     add(`certificates.${index}.date`, formatDate(certificate.date))
+    add(`certificates.${index}.expiryDate`, formatExpiry(certificate.expiryDate))
+    add(`certificates.${index}.expiryDate`, formatDate(certificate.expiryDate))
+    if (certificate.url) add(`certificates.${index}.url`, VERIFY_LABEL)
   })
 
   return entries

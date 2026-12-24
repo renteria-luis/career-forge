@@ -72,6 +72,19 @@ describe('columns', () => {
     const result = buildAtsReport({ pages: 1, lines, imageOnly: false }, {}, empty)
     expect(result.checks.find((c) => c.id === 'columns')).toMatchObject({ status: 'pass' })
   })
+
+  it('does not flag the two dates to the right of a certificate', () => {
+    // As long as a line of prose, and with only the first date recognised that
+    // is what they passed for: a few certificates read as a second column.
+    const lines = Array.from({ length: 10 }, (_, i) =>
+      line(
+        'AWS Certified Cloud Practitioner - Amazon Web Services\tIssued: Dec 2026 | Expires: Dec 2029',
+        700 - i * 12,
+      ),
+    )
+    const result = buildAtsReport({ pages: 1, lines, imageOnly: false }, {}, empty)
+    expect(result.checks.find((c) => c.id === 'columns')).toMatchObject({ status: 'pass' })
+  })
 })
 
 describe('contact details', () => {

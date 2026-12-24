@@ -104,12 +104,25 @@ describe('sections the index used to skip', () => {
 
   it('finds the field a certificate came from', () => {
     const index = buildFieldIndex({
-      certificates: [{ name: 'AWS Solutions Architect', issuer: 'Amazon', date: '2025-04' }],
+      certificates: [
+        {
+          name: 'AWS Solutions Architect',
+          issuer: 'Amazon',
+          date: '2025-04',
+          expiryDate: '2028-04',
+          url: 'https://credly.com/badges/a1b2',
+        },
+      ],
     })
     expect(findField(index, 'AWS Solutions Architect')).toBe('certificates.0.name')
     expect(findField(index, 'Amazon')).toBe('certificates.0.issuer')
     // Dates print formatted and are stored raw, so the printed form is indexed.
-    expect(findField(index, 'Apr 2025')).toBe('certificates.0.date')
+    expect(findField(index, 'Issued: Apr 2025', 0.8)).toBe('certificates.0.date')
+    expect(findField(index, 'Expires: Apr 2028', 0.8)).toBe('certificates.0.expiryDate')
+    // The label is not a value anybody typed, and it is still part of the date.
+    expect(findField(index, 'Issued: Apr 2025', 0.1)).toBe('certificates.0.date')
+    expect(findField(index, 'Expires: Apr 2028', 0.1)).toBe('certificates.0.expiryDate')
+    expect(findField(index, 'Verify', 0.5)).toBe('certificates.0.url')
   })
 })
 

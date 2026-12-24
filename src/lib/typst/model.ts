@@ -15,7 +15,7 @@ import type { Profile } from '@/lib/resume/profile'
  */
 
 /** How a section arranges its entries. The template switches on this. */
-export type SectionLayout = 'prose' | 'entries' | 'inline' | 'joined'
+export type SectionLayout = 'prose' | 'entries' | 'lines' | 'inline' | 'joined'
 
 export interface RenderEntry {
   /**
@@ -37,6 +37,11 @@ export interface RenderEntry {
   subtitleMeta?: string
   /** Right-aligned, usually a date range. */
   meta?: string
+  /**
+   * Right-aligned like `meta`, for an entry whose dates mean different things
+   * and have to say which is which. Separated the way links are.
+   */
+  dates?: string[]
   summary?: string
   highlights?: string[]
   /** Comma-joined by the template; used by inline sections. */
@@ -106,6 +111,12 @@ function linksTo(...urls: (string | undefined)[]): Link[] | undefined {
   return links.length > 0 ? links : undefined
 }
 
+/** The dates an entry really has, skipping the absent, or nothing at all. */
+function datesOf(...dates: (string | undefined)[]): string[] | undefined {
+  const known = dates.filter((date): date is string => Boolean(date))
+  return known.length > 0 ? known : undefined
+}
+
 /** "https://www.github.com/x" prints as "github.com/x". */
 function readableUrl(url: string): string {
   return url
@@ -154,6 +165,31 @@ export function formatRange(start?: string, end?: string): string | undefined {
   return from ?? to
 }
 
+/**
+ * A certificate's dates name themselves: "Issued: Dec 2026".
+ *
+ * Every other date in that column is a stretch of time spent somewhere. Set as
+ * a range, an issue date and an expiry would read as a three-year course.
+ */
+export function formatIssued(value?: string): string | undefined {
+  const date = formatDate(value)
+  return date && `Issued: ${date}`
+}
+
+export function formatExpiry(value?: string): string | undefined {
+  const date = formatDate(value)
+  return date && `Expires: ${date}`
+}
+
+/**
+ * What a certificate's link reads as, in place of its address.
+ *
+ * Every other link prints where it goes, so it can be retyped from paper. A
+ * badge lives at a random identifier nobody can retype, and printed whole it
+ * takes the room the issuer and the dates need.
+ */
+export const VERIFY_LABEL = 'Verify'
+
 /** What each section prints as until the document renames it. */
 export const DEFAULT_TITLES: Record<StandardSectionId, string> = {
   summary: 'Professional Summary',
@@ -176,7 +212,9 @@ const LAYOUTS: Record<StandardSectionId, SectionLayout> = {
   education: 'entries',
   skills: 'inline',
   projects: 'entries',
-  certificates: 'entries',
+  // A name, an issuer and two dates. Stacked the way a job is, each one spends
+  // three lines saying what fits on one.
+  certificates: 'lines',
   awards: 'entries',
   publications: 'entries',
   // A language and its level is three words. Given a line each they waste most
@@ -262,8 +300,8 @@ function buildStandard(
         ref: `certificates.${i}`,
         title: c.name,
         subtitle: c.issuer,
-        meta: formatDate(c.date),
-        links: linksTo(c.url),
+        dates: datesOf(formatIssued(c.date), formatExpiry(c.expiryDate)),
+        links: c.url ? [{ label: VERIFY_LABEL, href: c.url }] : undefined,
       }))
     case 'awards':
       return (profile.awards ?? []).map((a, i) => ({
@@ -305,6 +343,7 @@ function hasContent(entry: RenderEntry): boolean {
     entry.title ||
     entry.subtitle ||
     entry.meta ||
+    entry.dates?.length ||
     entry.summary ||
     entry.highlights?.length ||
     entry.keywords?.length ||
