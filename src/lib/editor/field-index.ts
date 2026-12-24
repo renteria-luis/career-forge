@@ -1,5 +1,6 @@
 import type { Profile } from '@/lib/resume/profile'
 import { ARRANGEMENT_LABELS } from '@/lib/resume/arrangements'
+import type { LayoutBlock } from '@/lib/typst/compile'
 import {
   VERIFY_LABEL,
   formatDate,
@@ -158,8 +159,33 @@ function segmentsOf(text: string): Segment[] {
  * `at` is where along the run the pointer landed, from 0 to 1. It is what tells
  * the employer from the place beside it, and the start of a date range from its
  * end — the run alone cannot say which half was meant.
+ *
+ * `block` is the entry the run was drawn in, and its fields are tried first. A
+ * page repeats itself: a degree ends the month a certificate is issued, and
+ * every certificate with a link says "Verify". On the words alone the first of
+ * them opened, whichever one was clicked.
  */
-export function findField(index: FieldEntry[], clicked: string, at?: number): string | undefined {
+export function findField(
+  index: FieldEntry[],
+  clicked: string,
+  at?: number,
+  block?: string,
+): string | undefined {
+  const own = block ? index.filter((entry) => entry.path.startsWith(`${block}.`)) : []
+  return matchRun(own, clicked, at) ?? matchRun(index, clicked, at)
+}
+
+/**
+ * The block drawn at a height on a page: the last one to start above it.
+ *
+ * An entry that runs onto a second page has no marker there, so what opens that
+ * page still belongs to the last block of the one before.
+ */
+export function blockAt(blocks: LayoutBlock[], page: number, y: number): string | undefined {
+  return blocks.findLast((block) => block.page < page || (block.page === page && block.y <= y))?.id
+}
+
+function matchRun(index: FieldEntry[], clicked: string, at?: number): string | undefined {
   const parts = segmentsOf(clicked)
 
   // With a position and something to choose between, the piece under the

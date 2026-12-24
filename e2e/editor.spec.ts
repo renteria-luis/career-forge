@@ -473,6 +473,43 @@ test.describe('preview navigation', () => {
       .poll(() => page.evaluate(() => document.activeElement?.getAttribute('name')))
       .toBe('basics.name')
   })
+
+  test('a click opens the entry it landed on, not the first that reads the same', async ({
+    page,
+  }) => {
+    // Both lines end in "Issued: Dec 2026". Matched on the words alone, a click
+    // on the second one opened the first.
+    let layout: { id: string; page: number; y: number }[] = []
+    page.on('response', (response) => {
+      if (response.url().endsWith('/api/compile') && response.ok())
+        layout = JSON.parse(response.headers()['x-layout'] ?? '[]')
+    })
+
+    await page.goto('/editor')
+    await addSection(page, 'certificates')
+    const certificates = page.locator('#section-certifications')
+    for (const [index, name] of ['Cloud Practitioner', 'AI Practitioner'].entries()) {
+      await certificates.getByRole('button', { name: 'Add a certification' }).click()
+      await certificates.getByLabel('Name').nth(index).fill(name)
+      await certificates.getByLabel('Issued', { exact: true }).nth(index).fill('2026-12')
+    }
+    const second = () => layout.find((block) => block.id === 'certificates.1')
+    await expect.poll(second, { timeout: 15_000 }).toBeDefined()
+
+    // Repeated because the page on screen can be one compile behind the layout.
+    await expect(async () => {
+      await revealPreview(page)
+      const canvas = page.locator('canvas').first()
+      const box = await canvas.boundingBox()
+      if (!box) throw new Error('The preview did not render.')
+      // Dates end at the right margin, and Letter is 792 points tall.
+      const y = ((second()!.y + 3) / 792) * box.height
+      await canvas.click({ position: { x: box.width * 0.93, y } })
+      await expect(certificates.getByLabel('Issued', { exact: true }).nth(1)).toBeFocused({
+        timeout: 1_000,
+      })
+    }).toPass({ timeout: 15_000 })
+  })
 })
 
 test.describe('starting over', () => {

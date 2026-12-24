@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { sampleProfile } from '@/lib/resume/fixtures'
-import { buildFieldIndex, findField } from './field-index'
+import { blockAt, buildFieldIndex, findField } from './field-index'
 
 const index = buildFieldIndex(sampleProfile)
 
@@ -123,6 +123,52 @@ describe('sections the index used to skip', () => {
     expect(findField(index, 'Issued: Apr 2025', 0.1)).toBe('certificates.0.date')
     expect(findField(index, 'Expires: Apr 2028', 0.1)).toBe('certificates.0.expiryDate')
     expect(findField(index, 'Verify', 0.5)).toBe('certificates.0.url')
+  })
+})
+
+describe('text the page prints more than once', () => {
+  const index = buildFieldIndex({
+    education: [{ institution: 'Fanshawe', startDate: '2025-09', endDate: '2026-12' }],
+    certificates: [
+      { name: 'Cloud Practitioner', date: '2026-12', url: 'https://credly.com/badges/one' },
+      { name: 'AI Practitioner', date: '2026-12', url: 'https://credly.com/badges/two' },
+    ],
+  })
+
+  it('opens the field of the entry that was clicked', () => {
+    expect(findField(index, 'Verify', 0.5, 'certificates.1')).toBe('certificates.1.url')
+    expect(findField(index, 'Issued: Dec 2026', 0.8, 'certificates.1')).toBe('certificates.1.date')
+    expect(findField(index, 'Sep 2025 - Dec 2026', 0.9, 'education.0')).toBe('education.0.endDate')
+  })
+
+  it('looks further when nothing in that entry matches', () => {
+    // A block has no fields when it is a whole section, and a click between two
+    // entries can land on the wrong side of the line.
+    expect(findField(index, 'Fanshawe', 0.5, 'section:education')).toBe('education.0.institution')
+    expect(findField(index, 'Fanshawe', 0.5, 'certificates.0')).toBe('education.0.institution')
+  })
+})
+
+describe('blockAt', () => {
+  const blocks = [
+    { id: 'section:work', page: 1, y: 100 },
+    { id: 'work.0', page: 1, y: 116 },
+    { id: 'work.1', page: 1, y: 700 },
+    { id: 'work.2', page: 2, y: 60 },
+  ]
+
+  it('answers with the last block to start above the point', () => {
+    expect(blockAt(blocks, 1, 116)).toBe('work.0')
+    expect(blockAt(blocks, 1, 699)).toBe('work.0')
+    expect(blockAt(blocks, 2, 60)).toBe('work.2')
+  })
+
+  it('gives the top of a page to the entry that ran onto it', () => {
+    expect(blockAt(blocks, 2, 40)).toBe('work.1')
+  })
+
+  it('has no answer above the first block, where the name and contacts are', () => {
+    expect(blockAt(blocks, 1, 40)).toBeUndefined()
   })
 })
 
