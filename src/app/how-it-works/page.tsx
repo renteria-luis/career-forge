@@ -56,7 +56,11 @@ const QUESTIONS = [
   },
   {
     q: 'What breaks a resume most often?',
-    a: 'Two columns. A parser walks the page left to right, so two columns interleave into one scrambled stream. After that: text in the header or footer, which many systems skip entirely, and a scan with no text layer, which reads as an empty document.',
+    a: 'Two columns. A parser walks the page left to right, so two columns interleave into one scrambled stream. After that: dates pushed to the right margin, which some systems take for a second column and file away from their job; text in the header or footer, which many skip entirely; and a scan with no text layer, which reads as an empty document.',
+  },
+  {
+    q: 'What does the check look at?',
+    a: 'The text, and the file around it. A resume can look right and still have letters spaced so far apart that they stop being a word, icons that come out as empty boxes, white text, an address hidden behind the word "LinkedIn", or a page stored in a different order from the one you see. Each warning is something a real reader was seen to get wrong, or that a vendor says its system cannot read.',
   },
 ]
 

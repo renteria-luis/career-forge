@@ -502,7 +502,8 @@ test.describe('preview navigation', () => {
       const canvas = page.locator('canvas').first()
       const box = await canvas.boundingBox()
       if (!box) throw new Error('The preview did not render.')
-      // Dates end at the right margin, and Letter is 792 points tall.
+      // Past the end of the line, which opens what the line ends with: the date.
+      // Letter is 792 points tall.
       const y = ((second()!.y + 3) / 792) * box.height
       await canvas.click({ position: { x: box.width * 0.93, y } })
       await expect(certificates.getByLabel('Issued', { exact: true }).nth(1)).toBeFocused({

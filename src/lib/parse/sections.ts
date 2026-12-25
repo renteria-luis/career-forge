@@ -192,6 +192,26 @@ function looksLikeHeading(line: TextLine, bodySize: number, largestSize: number)
   return (allCaps && text.split(/\s+/).length <= 5) || (line.bold && larger)
 }
 
+/**
+ * True when a line is set the way this document sets its headings.
+ *
+ * Capitals alone are weak evidence: "GPA 3.9/4.0" under a degree, an employer
+ * called NASA and a publisher called IEEE are all short and all capitals, and
+ * read as headings they took the rest of the section with them. A document sets
+ * its headings one way, so once the vocabulary has found some, a line that looks
+ * like none of them is not one. Before that there is nothing to compare with.
+ */
+function setLikeHeadings(line: TextLine, headings: TextLine[]): boolean {
+  return (
+    headings.length === 0 ||
+    headings.some((heading) => heading.bold === line.bold && sameSize(heading.size, line.size))
+  )
+}
+
+function sameSize(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 0.6
+}
+
 /** The most common text size on the page, which is the body size. */
 export function bodyTextSize(lines: TextLine[]): number {
   const counts = new Map<number, number>()
@@ -218,6 +238,7 @@ export function detectSections(lines: TextLine[]): {
 } {
   const bodySize = bodyTextSize(lines)
   const largestSize = Math.max(0, ...lines.map((l) => l.size))
+  const named = lines.slice(1).filter((line) => isHeadingByVocabulary(line) !== undefined)
   const header: TextLine[] = []
   const sections: DetectedSection[] = []
 
@@ -225,7 +246,9 @@ export function detectSections(lines: TextLine[]): {
     const known = isHeadingByVocabulary(line)
     // No resume opens with a section heading; it opens with a name.
     const isHeading =
-      index > 0 && (known !== undefined || looksLikeHeading(line, bodySize, largestSize))
+      index > 0 &&
+      (known !== undefined ||
+        (looksLikeHeading(line, bodySize, largestSize) && setLikeHeadings(line, named)))
 
     if (isHeading) {
       sections.push({ heading: line.text.trim(), id: known ?? null, lines: [] })

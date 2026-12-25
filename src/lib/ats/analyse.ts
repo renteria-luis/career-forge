@@ -1,8 +1,9 @@
 'use client'
 
-import { extractLines } from '@/lib/parse/extract'
+import { readDocument, withPdf } from '@/lib/parse/extract'
 import { parseResume, type ParseReport } from '@/lib/parse/parse'
 import type { Profile } from '@/lib/resume/profile'
+import { inspect } from './inspect'
 import { buildAtsReport, type AtsReport } from './report'
 
 /**
@@ -30,7 +31,26 @@ export async function analyse(file: File): Promise<Analysis> {
     throw new Error('That file is not a PDF. Export your resume as a PDF and try again.')
   }
 
-  const extracted = await extractLines(bytes)
+  const { extracted, inspection } = await withPdf(bytes, async (doc) => ({
+    extracted: await readDocument(doc),
+    // A second look, at everything but the text. A file it trips over still has
+    // a text worth reporting on.
+    inspection: await inspect(doc, file.size).catch(() => undefined),
+  })).catch((cause: unknown) => {
+    throw new Error(whyItDidNotOpen(cause), { cause })
+  })
   const { profile, report: parse } = parseResume(extracted)
-  return { report: buildAtsReport(extracted, profile, parse), profile, parse }
+  return { report: buildAtsReport(extracted, profile, parse, inspection), profile, parse }
+}
+
+/** pdf.js names these two failures, and in both the file is the finding. */
+function whyItDidNotOpen(cause: unknown): string {
+  const name = cause instanceof Error ? cause.name : ''
+  if (name === 'PasswordException') {
+    return 'That PDF asks for a password, so no system can open it. Export it again without one.'
+  }
+  if (name === 'InvalidPDFException') {
+    return 'That PDF is damaged and could not be opened. Export it again from the original document.'
+  }
+  return 'That PDF could not be read. Export it again from the original document.'
 }

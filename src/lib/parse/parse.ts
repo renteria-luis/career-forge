@@ -4,7 +4,7 @@ import { parseDateRange, type DateRange } from './dates'
 import { splitEmployer } from './employment'
 import { splitKeywords } from '@/lib/resume/keywords'
 import { COLUMN_BREAK, type ExtractedDocument, type TextLine } from './extract'
-import { findPlace } from './location'
+import { findPlace, splitTrailingPlace } from './location'
 import {
   bodyTextSize,
   detectSections,
@@ -62,8 +62,11 @@ const BULLET = /^[•\-*‣▪·—–]\s*/
 /** Past this, a colon is punctuation in a sentence rather than a field label. */
 const LABEL_MAX_CHARS = 40
 
-/** Longest an employer or institution name realistically runs. */
+/** Longest an employer or institution name realistically runs, its place aside. */
 const NAME_MAX_CHARS = 60
+
+/** A full stop that ends a name and not a sentence: "Acme Inc.", "Andina S.A.C." */
+const COMPANY_ENDING = /(?:\b(?:inc|ltd|corp|co|cia|cía)|(?:\b\w\.)+\w)\.$/i
 
 /** Longest one item of a written list runs, in words — "GitHub Actions". */
 const LIST_ITEM_MAX_WORDS = 3
@@ -121,6 +124,9 @@ function splitColumns(text: string): { left: string; date?: DateRange } {
   // belongs to the date, not the title.
   const left = flat
     .replace(date.matched, ' ')
+    // The template sets a date between pipes, "Ledger | Dec 2026 | Python, SQL",
+    // and taking it out leaves two pipes with nothing between them.
+    .replace(/\|\s*\|/, '|')
     .replace(/\((?:[^()]*\b(?:19|20)\d{2}\b[^()]*)\)\s*$/, '')
     .replace(/[\s|·—–,-]+$/, '')
     .trim()
@@ -170,7 +176,7 @@ const PROOF_WORDS =
  * the first separator is still the best guess there is.
  */
 function splitCertificate(text: string, line: TextLine): { title?: string; subtitle?: string } {
-  const opening = text.replace(PROOF_WORDS, '')
+  const opening = text.replace(PROOF_WORDS, '').trim()
   const name = line.boldOpening
   const issuer =
     name && opening.startsWith(name)
@@ -185,10 +191,9 @@ interface RawEntry {
   /**
    * The subtitle line as it was set, columns and all.
    *
-   * `subtitle` is the left column flattened, which is what an issuer or a
-   * publisher wants. A job needs the rest of the line too: the template
-   * right-aligns how the job was worked against the employer, and reading only
-   * the left column threw that away.
+   * `subtitle` is only what comes first on it, which is what an issuer or a
+   * publisher wants. A job needs the rest of the line too: how it was worked is
+   * set beside the employer, and reading only the name threw that away.
    */
   subtitleLine?: string
   startDate?: string
@@ -206,6 +211,9 @@ interface RawEntry {
   /** Opened by a bold line that carried its own date. */
   datedTitle?: boolean
 }
+
+/** What sets one thing beside another on a line: a wide gap, or a pipe. */
+const BESIDE = new RegExp(`${COLUMN_BREAK}|\\s\\|\\s`)
 
 /** Built once. The parts are constants, and this is asked of every line. */
 const BARE_URL = new RegExp(`^(?:${URL.source})$`, 'i')
@@ -286,24 +294,41 @@ function takeAddress(keywords: string[]): { keywords: string[]; url?: string } {
  * ends on a comma, and a line ending on a separator has not finished.
  *
  * Only applied to lines at the same indent that carry no bullet, so a genuine
- * next entry is never swallowed.
+ * next entry is never swallowed. A line with a date in it is taken for one,
+ * unless the break says otherwise: nothing ends on a pipe or on a hyphen with a
+ * space before it, and a long title wraps right there, with its issuer or its
+ * dates on the line below.
+ *
+ * A long title also wraps between two of its own words, where no character
+ * says so. What does is that it is bold on both lines and that the first of
+ * them reaches `edge`, the right margin.
  */
-function joinDanglingLines(lines: TextLine[]): TextLine[] {
+function joinDanglingLines(lines: TextLine[], edge: number): TextLine[] {
   const joined: TextLine[] = []
 
   for (const line of lines) {
     const previous = joined.at(-1)
-    const dangles = previous !== undefined && /[,|·\-–—/]$/.test(previous.text.trim())
+    const above = previous?.text.trim() ?? ''
+    const text = line.text.trim()
     const continues =
-      dangles &&
-      !BULLET.test(line.text.trim()) &&
+      previous !== undefined &&
+      !BULLET.test(text) &&
       Math.abs(line.x - previous.x) < 2 &&
-      !parseDateRange(line.text)
+      (/(?:\||\s-)$/.test(above) ||
+        /^\|/.test(text) ||
+        (/[,·\-–—/]$/.test(above) && !parseDateRange(text)) ||
+        (isOpenTitle(previous) && line.bold && ranOutOfRoom(previous, line, edge)))
 
     if (continues) {
       joined[joined.length - 1] = {
         ...previous,
-        text: `${previous.text.trim()} ${line.text.trim()}`,
+        text: `${above} ${text}`,
+        boldOpening:
+          isOpenTitle(previous) && line.bold
+            ? `${above} ${line.boldOpening ?? text}`
+            : previous.boldOpening,
+        right: line.right,
+        link: previous.link ?? line.link,
       }
       continue
     }
@@ -313,13 +338,62 @@ function joinDanglingLines(lines: TextLine[]): TextLine[] {
   return joined
 }
 
+/**
+ * A title that has not finished: bold to its last word, with nothing beside it.
+ *
+ * Reaching the margin means nothing once something is set there on purpose. A
+ * bold title with bold dates at the right of it is complete, and so is the next.
+ */
+function isOpenTitle(line: TextLine): boolean {
+  return (
+    line.bold &&
+    line.boldOpening === line.text &&
+    !line.text.includes(COLUMN_BREAK) &&
+    !parseDateRange(line.text)
+  )
+}
+
+/** True when the first word of the next line would not have fitted on this one. */
+function ranOutOfRoom(line: TextLine, next: TextLine, edge: number): boolean {
+  if (line.right === undefined || next.right === undefined) return false
+  const letter = (next.right - next.x) / next.text.length
+  const [word] = next.text.split(' ')
+  return line.right + (word.length + 1) * letter > edge
+}
+
+/**
+ * The right margin, taken to be as wide as the left one unless a line is seen
+ * to go past it. Read off the longest line alone, a page of short ones would
+ * have its margin wherever the longest of them happened to stop.
+ */
+function rightMargin({ lines, width }: ExtractedDocument): number {
+  if (width === undefined) return Infinity
+  const left = Math.min(...lines.map((line) => line.x))
+  return Math.max(width - left, ...lines.map((line) => line.right ?? 0))
+}
+
+/**
+ * An employer or an institution is a name: short, and not a sentence.
+ *
+ * Without this guard, a paragraph of detail sitting under a degree — "GPA
+ * 4.18/4.2, Dean's Honour Roll. Coursework: …" — was filed as the college. The
+ * place after the name is not counted: a college with a long name was a
+ * college until its city and its country were written beside it.
+ */
+function looksLikeName(text: string): boolean {
+  const { head = text } = splitTrailingPlace(text)
+  if (head.length > NAME_MAX_CHARS) return false
+  return !/[.;]$/.test(text) || COMPANY_ENDING.test(text)
+}
+
 function groupEntries(
   rawLines: TextLine[],
   bodySize: number,
+  edge: number,
   /** Takes the opening line apart. A section that writes it its own way brings its own. */
   split: (text: string, line: TextLine) => { title?: string; subtitle?: string } = splitTitle,
 ): RawEntry[] {
-  const lines = joinDanglingLines(rawLines)
+  const lines = joinDanglingLines(rawLines, edge)
   const entries: RawEntry[] = []
   let current: RawEntry | undefined
   /**
@@ -414,23 +488,17 @@ function groupEntries(
 
     if (!current) current = { highlights: [] }
     current.link ??= line.link
-    // The line under a job title is the employer, with anything right-aligned
-    // beside it — where the job was, or how it was worked. Only the left column
-    // decides whether this reads as a name at all; the whole line is kept so
-    // the right of it can be read for the fields that now exist.
-    const [firstColumn] = text.split(COLUMN_BREAK)
+    // The line under a job title is the employer, with anything set beside it —
+    // where the job was, or how it was worked. Only what comes first decides
+    // whether this reads as a name at all; the whole line is kept so the rest
+    // of it can be read for the fields that now exist.
+    const [firstColumn] = text.split(BESIDE)
     const name = flatten(firstColumn)
     // A date beside the name was read above and belongs to the title's; the
     // rest of the line is what a place or an arrangement is read from.
     const nameLine = date ? left : text
-    /**
-     * An employer or an institution is a name: short, and not a sentence.
-     * Without this guard, a paragraph of detail sitting under a degree — "GPA
-     * 4.18/4.2, Dean's Honour Roll. Coursework: …" — was filed as the college.
-     */
-    const looksLikeName =
-      (name.length <= NAME_MAX_CHARS && !/[.;]$/.test(name)) || looksLikeList(name)
-    if (!current.subtitle && current.highlights.length === 0 && !current.summary && looksLikeName) {
+    const isSubtitle = looksLikeName(name) || looksLikeList(name)
+    if (!current.subtitle && current.highlights.length === 0 && !current.summary && isSubtitle) {
       current.subtitle = name
       current.subtitleLine = nameLine
     } else {
@@ -690,6 +758,7 @@ export function parseResume(document: ExtractedDocument): ParseResult {
   }
 
   const bodySize = bodyTextSize(document.lines)
+  const edge = rightMargin(document)
   const { header, sections } = detectSections(document.lines)
   const { basics, found } = parseHeader(header)
   const profile: Profile = { basics }
@@ -718,6 +787,7 @@ export function parseResume(document: ExtractedDocument): ParseResult {
         const entries = groupEntries(
           section.lines,
           bodySize,
+          edge,
           section.id === 'certificates' ? splitCertificate : undefined,
         )
         entryCount = entries.length

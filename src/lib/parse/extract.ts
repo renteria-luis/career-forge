@@ -1,8 +1,8 @@
 import type * as PdfjsModule from 'pdfjs-dist'
 import { loadPdfjs, pdfjsAssetUrls } from './pdfjs'
 
-type PdfjsDocument = Awaited<ReturnType<typeof PdfjsModule.getDocument>['promise']>
-type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>
+export type PdfjsDocument = Awaited<ReturnType<typeof PdfjsModule.getDocument>['promise']>
+export type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>
 
 /**
  * Turns a PDF into positioned lines of text.
@@ -17,10 +17,22 @@ type PdfjsPage = Awaited<ReturnType<PdfjsDocument['getPage']>>
  * check reports on exactly this output rather than a second implementation.
  */
 
+/** A stretch of a line with no wide gap in it. */
+export interface LinePart {
+  text: string
+  x: number
+  right: number
+}
+
 export interface TextLine {
   text: string
   /** Left edge, in points from the left of the page. */
   x: number
+  /**
+   * Where the last word ends, from the left of the page. A line that stops at
+   * the margin ran out of room, and the next one finishes it.
+   */
+  right?: number
   /** Baseline, in points from the bottom of the page. */
   y: number
   /** Cap height of the tallest run on the line — a good proxy for font size. */
@@ -28,7 +40,7 @@ export interface TextLine {
   /**
    * True when the line opens in a bold face. Leading emphasis is what marks a
    * section heading or a job title; the rest of the line often is not bold —
-   * a right-aligned date sits on the same line and never is.
+   * the date beside a title usually is not.
    */
   bold: boolean
   /**
@@ -44,6 +56,11 @@ export interface TextLine {
    * as a word, like "Verify" or "Portfolio", keeps its address out of the text.
    */
   link?: string
+  /**
+   * What stands on each side of the wide gaps, when the line has any. Where each
+   * stretch starts is what tells a second column from a date set at the right.
+   */
+  parts?: LinePart[]
   page: number
 }
 
@@ -57,6 +74,9 @@ export interface ExtractedDocument {
    * a resume already chose a size, and asking them again is asking twice.
    */
   paper?: 'a4' | 'letter'
+  /** Width and height of the first page, in points. */
+  width?: number
+  height?: number
 }
 
 interface Run {
@@ -64,20 +84,24 @@ interface Run {
   x: number
   y: number
   size: number
+  /** How far the run reaches, as the file's own fonts measure it. */
+  width: number
   bold: boolean
   link?: string
 }
 
 /**
- * Rough advance width of a run.
+ * Where a run ends.
  *
  * Gaps have to be measured from where the previous run ended, not where it
- * began, or every long title looks like it is followed by a column break. pdf.js
- * gives a width per item but it is unreliable for subset fonts, so this
- * approximates from the glyph count at the run's own size.
+ * began, or every long title looks like it is followed by a column break. This
+ * used to be guessed at half the type size a letter, which was off by as much
+ * as 158pt on a long bold line: it saw columns that were not there, and missed
+ * dates set at the right of a long title. The guess is only for a run that
+ * arrives with no width at all.
  */
-function estimateWidth(run: Run): number {
-  return run.str.length * run.size * 0.5
+function endOf(run: Run): number {
+  return run.x + (run.width > 0 ? run.width : run.str.length * run.size * 0.5)
 }
 
 /**
@@ -99,6 +123,9 @@ const LINE_TOLERANCE = 2.5
 
 /** A horizontal gap wider than this reads as a deliberate separation. */
 const COLUMN_GAP = 18
+
+/** A gap narrower than this share of the type size is no gap at all. */
+const WORD_GAP = 0.1
 
 /**
  * Marks a wide gap inside a line.
@@ -126,14 +153,32 @@ function groupIntoLines(runs: Run[], page: number): TextLine[] {
     return {
       text: joinRuns(ordered),
       x: ordered[0].x,
+      right: endOf(ordered[ordered.length - 1]),
       y: ordered[0].y,
       size: Math.max(...ordered.map((r) => r.size)),
       bold: ordered[0].bold,
       boldOpening: opening.length > 0 ? joinRuns(opening) : undefined,
       link: ordered.find((run) => run.link)?.link,
+      parts: splitAtGaps(ordered),
       page,
     }
   })
+}
+
+/** The stretches of a line that wide gaps keep apart, or nothing if none do. */
+function splitAtGaps(ordered: Run[]): LinePart[] | undefined {
+  const groups: Run[][] = [[ordered[0]]]
+  for (const run of ordered.slice(1)) {
+    const group = groups[groups.length - 1]
+    if (run.x - endOf(group[group.length - 1]) > COLUMN_GAP) groups.push([run])
+    else group.push(run)
+  }
+  if (groups.length < 2) return undefined
+  return groups.map((group) => ({
+    text: joinRuns(group),
+    x: group[0].x,
+    right: endOf(group[group.length - 1]),
+  }))
 }
 
 /** Reads runs off one line, left to right, marking the wide gaps between them. */
@@ -142,9 +187,12 @@ function joinRuns(ordered: Run[]): string {
   let previous: Run | undefined
   for (const run of ordered) {
     if (previous && text !== '') {
-      const gap = run.x - (previous.x + estimateWidth(previous))
+      const gap = run.x - endOf(previous)
+      // A change of weight or colour starts a run of its own in the middle of a
+      // word. "Docker" and the comma after it touch, and are not two words.
+      const touches = previous.width > 0 && Math.abs(gap) < WORD_GAP * run.size
       if (gap > COLUMN_GAP) text += COLUMN_BREAK
-      else if (!/\s$/.test(text)) text += ' '
+      else if (!touches && !/\s$/.test(text)) text += ' '
     }
     text += run.str
     previous = run
@@ -169,17 +217,38 @@ interface PageLink {
  * Text extraction hands back the words of a link and never where they go, which
  * lost nothing while every link here printed its own address.
  */
-async function readLinks(page: PdfjsPage): Promise<PageLink[]> {
+async function readLinks(page: PdfjsPage, upright: number[]): Promise<PageLink[]> {
   try {
     const annotations = (await page.getAnnotations()) as Partial<PageLink>[]
-    return annotations.flatMap(({ url, rect }) =>
-      rect && /^https?:/i.test(url ?? '') ? [{ url: url!, rect }] : [],
-    )
+    return annotations.flatMap(({ url, rect }) => {
+      if (!rect || !/^https?:/i.test(url ?? '')) return []
+      const [x0, y0] = place(upright, rect[0], rect[1])
+      const [x1, y1] = place(upright, rect[2], rect[3])
+      const corners = [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]
+      return [{ url: url!, rect: corners }]
+    })
   } catch {
     // Like weight, a hint and never a requirement. A resume is worth reading
     // without its links.
     return []
   }
+}
+
+/**
+ * What takes a point in the file to where a viewer shows it: the page upright,
+ * measured from its bottom left corner.
+ *
+ * A file can store a page on its side and ask for it to be turned, and read as
+ * stored, that page has no lines in it at all.
+ */
+export function uprightMatrix(page: PdfjsPage): number[] {
+  const { transform, height } = page.getViewport({ scale: 1 })
+  const [a, b, c, d, e, f] = transform as number[]
+  return [a, -b, c, -d, e, height - f]
+}
+
+function place([a, b, c, d, e, f]: number[], x: number, y: number): [number, number] {
+  return [a * x + c * y + e, b * x + d * y + f]
 }
 
 /** True when a run starts inside a link. Its baseline is the link's lower edge. */
@@ -195,7 +264,15 @@ function detectPaper(width: number, height: number): 'a4' | 'letter' | undefined
   return undefined
 }
 
-export async function extractLines(bytes: Uint8Array): Promise<ExtractedDocument> {
+export function extractLines(bytes: Uint8Array): Promise<ExtractedDocument> {
+  return withPdf(bytes, readDocument)
+}
+
+/** Opens a PDF for as long as it takes to read it, and always closes it. */
+export async function withPdf<T>(
+  bytes: Uint8Array,
+  read: (doc: PdfjsDocument) => Promise<T>,
+): Promise<T> {
   ensureSumPrecise()
   const pdfjs = await loadPdfjs()
   // The loading task owns the document and its worker, and releasing them is
@@ -203,27 +280,32 @@ export async function extractLines(bytes: Uint8Array): Promise<ExtractedDocument
   // Every upload left one behind, which on the server is per request forever.
   const task = pdfjs.getDocument({ data: bytes, ...pdfjsAssetUrls() })
   try {
-    return await readDocument(await task.promise)
+    return await read(await task.promise)
   } finally {
     await task.destroy()
   }
 }
 
-async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
+export async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
   const lines: TextLine[] = []
   let paper: 'a4' | 'letter' | undefined
+  let pageWidth: number | undefined
+  let pageHeight: number | undefined
 
   for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
     const page = await doc.getPage(pageNumber)
+    const upright = uprightMatrix(page)
     if (pageNumber === 1) {
-      const [, , width, height] = page.view as number[]
+      const { width, height } = page.getViewport({ scale: 1 })
       paper = detectPaper(width, height)
+      pageWidth = width
+      pageHeight = height
     }
     const content = await page.getTextContent()
     // Text extraction alone never loads the fonts, so weight lookups all come
     // back empty. Walking the operator list is what populates them.
     await page.getOperatorList()
-    const links = await readLinks(page)
+    const links = await readLinks(page, upright)
     const runs: Run[] = []
 
     for (const item of content.items) {
@@ -238,13 +320,13 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
       } catch {
         // Font not resolvable. Weight is a hint, never a requirement.
       }
-      const x = item.transform[4] as number
-      const y = item.transform[5] as number
+      const [x, y] = place(upright, item.transform[4], item.transform[5])
       runs.push({
         str: item.str,
         x,
         y,
         size: item.height as number,
+        width: item.width as number,
         bold,
         link: links.find((link) => covers(link, x, y))?.url,
       })
@@ -260,5 +342,7 @@ async function readDocument(doc: PdfjsDocument): Promise<ExtractedDocument> {
     // useful than handing back an empty profile as though parsing succeeded.
     imageOnly: lines.length === 0,
     paper,
+    width: pageWidth,
+    height: pageHeight,
   }
 }
