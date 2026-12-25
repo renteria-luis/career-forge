@@ -8,6 +8,9 @@ import type { Check, CheckStatus } from '@/lib/ats/report'
  * No score. A number out of a hundred is unverifiable and unactionable, and
  * every other tool already gives you one. Each row here says what was found and
  * what to change, and the reader can check both against their own file.
+ *
+ * They arrive with the problems first. What passed takes less room: it is there
+ * to say what was looked at, not to be read line by line.
  */
 
 /**
@@ -29,7 +32,12 @@ export function CheckList({ checks }: { checks: Check[] }) {
       {checks.map((check) => {
         const mark = MARK[check.status]
         return (
-          <li key={check.id} className="border-hairline border-t py-4 first:border-t-0">
+          <li
+            key={check.id}
+            className={`border-hairline border-t first:border-t-0 ${
+              check.status === 'pass' ? 'py-2' : 'py-4'
+            }`}
+          >
             <div className="flex gap-3">
               <span
                 aria-label={mark.label}

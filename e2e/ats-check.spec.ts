@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { handmadePdf, picture, write } from '../test/pdf'
 
 /**
  * The check is the way most people will arrive, so it has to work for someone
@@ -102,6 +103,58 @@ test.describe('checking a resume', () => {
     // An empty field is the finding, so it has to be visible as one.
     await expect(page.getByText('not found').first()).toBeVisible()
     await expect(page.getByText('Missing contact details')).toBeVisible()
+  })
+
+  test('puts what is wrong first, and says what to do about it', async ({ page }) => {
+    // The facts behind these cross from the pdf.js worker, which only exists in
+    // a browser. The unit tests run without one.
+    const content = [
+      write('Ana Ruiz', 250, 730, { size: 18, font: 'Bold' }),
+      write('ana@example.com | 548-555-0100', 230, 710),
+      write('EXPERIENCE', 60, 680, { size: 12, font: 'Bold' }),
+      write('Software Engineer', 60, 662, { font: 'Bold' }),
+      write('Feb 2020 - Mar 2023', 460, 662),
+      write('- Filed defects and followed every one of them.', 70, 648),
+      write('CERTIFICATES', 60, 600, { first: '2 Tc' }),
+      write('kubernetes terraform', 60, 580, { first: '1 1 1 rg' }),
+      picture(500, 650, 75, 100),
+    ]
+    await page.goto('/ats-check')
+    await page.setInputFiles('input[type=file]', {
+      name: 'resume.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(handmadePdf({ pages: [content.join('\n')] })),
+    })
+
+    await expect(page.getByText('A machine reads most of this.')).toBeVisible({ timeout: 30_000 })
+    for (const title of [
+      'Dates are set apart from their line',
+      'Letters are spaced apart',
+      'There is text a person cannot see',
+      'There is a picture on the page',
+    ]) {
+      await expect(page.getByText(title)).toBeVisible()
+    }
+    const marks = await page
+      .getByRole('listitem')
+      .locator('[aria-label="Worth checking"], [aria-label="Passed"]')
+      .evaluateAll((found) => found.map((mark) => mark.getAttribute('aria-label')))
+    expect(marks.indexOf('Passed')).toBe(marks.lastIndexOf('Worth checking') + 1)
+  })
+
+  test('says why a locked file does not open', async ({ page }) => {
+    await page.goto('/ats-check')
+    await page.setInputFiles('input[type=file]', {
+      name: 'resume.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(
+        handmadePdf({
+          pages: [write('Ana Ruiz', 60, 700)],
+          protect: { password: 'secret', mayCopy: true },
+        }),
+      ),
+    })
+    await expect(page.getByText('asks for a password')).toBeVisible({ timeout: 20_000 })
   })
 
   test('refuses a file that is not a PDF', async ({ page }) => {

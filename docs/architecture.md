@@ -110,6 +110,50 @@ Whatever the parser could not place is reported rather than guessed. The report
 is shown to the user on every import, because a parse that quietly loses half a
 work history is worse than one that admits it.
 
+## The ATS check looks at the file as well
+
+```
+PDF ─→ lines ───────→ Profile + report ─┐
+   └─→ drawing instructions ─→ facts ───┴─→ checks
+        src/lib/ats/inspect.ts               src/lib/ats/report.ts
+```
+
+Reading a resume well here says little about how another system reads it: this
+extractor puts a line split by a wide gap back together, and for a long time that
+is why dates at the right margin passed as fine. So the check asks two things,
+what the text says and how the file is made, and the second one follows the
+drawing instructions of each page: what colour the ink is, how far apart the
+letters are, what was painted first.
+
+`inspect` gathers and never judges. The checks judge and never open a PDF, so
+each can be tested with a few lines written by hand, and `analyse.test.ts` holds
+them together: one sound resume, and the same one with a single defect at a time,
+which has to raise its own warning and no other. Those files are written by
+`test/pdf.ts`, because our own compiler cannot make a bad one.
+
+A check earns its place by a reader failing or a vendor saying so. One resume was
+printed with one defect at a time and given to twelve readers: `pdftotext` in its
+three modes, Evince, pdfminer, pdfplumber, PyMuPDF and pdfium, pypdf and PDFBox,
+the last and PyMuPDF with and without sorting.
+
+| Defect                                  | Readers that get it wrong             |
+| --------------------------------------- | ------------------------------------- |
+| Address only inside a link              | 12                                    |
+| Accents apart from their letters        | 12                                    |
+| Hidden text, read as if it were visible | 11 to 12, and 6 if it is off the page |
+| Letters spaced 0.15 of the type size    | 10, against 4 at 0.11                 |
+| Letters spaced 0.10                     | 0, so that is the limit               |
+| Font that does not say its letters      | 8                                     |
+| Text in a comment or a form field       | 7                                     |
+| Page drawn out of order, or text twice  | 5, and 4 if it is letter by letter    |
+| Text at an angle                        | 4                                     |
+| Dates at the right margin, tables, tabs | 3                                     |
+| Copying forbidden                       | 2, both of them PDFBox                |
+| Emoji, skill dots, justified text       | 0, so nothing is said                 |
+
+Photos, page headers, heavy files, template names and abbreviated titles come from
+what Greenhouse documents about failed parses, not from this table.
+
 ## Live preview
 
 The editor holds the profile and the document, and posts both to `/api/compile`

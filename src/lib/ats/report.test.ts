@@ -1,27 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { extractLines } from '@/lib/parse/extract'
+import { readDocument, withPdf } from '@/lib/parse/extract'
 import { parseResume } from '@/lib/parse/parse'
 import { DEFAULT_SECTIONS } from '@/lib/resume/document'
 import { sampleDocument, sampleProfile } from '@/lib/resume/fixtures'
 import { compileResume } from '@/lib/typst/compile'
+import { inspect } from './inspect'
 import { buildAtsReport, overallStatus } from './report'
 
 /** Our own compiler produces the resume we say people should write. */
-const document = {
-  ...sampleDocument,
-  options: { ...sampleDocument.options, maxPages: 3 },
-  sections: DEFAULT_SECTIONS,
+async function reportOn(paper: 'a4' | 'letter') {
+  const { pdf } = compileResume(sampleProfile, {
+    ...sampleDocument,
+    typography: { ...sampleDocument.typography, paper },
+    options: { ...sampleDocument.options, maxPages: 3 },
+    sections: DEFAULT_SECTIONS,
+  })
+  const { extracted, inspection } = await withPdf(pdf, async (doc) => ({
+    extracted: await readDocument(doc),
+    inspection: await inspect(doc, 48_000),
+  }))
+  const parsed = parseResume(extracted)
+  return buildAtsReport(extracted, parsed.profile, parsed.report, inspection)
 }
-const extracted = await extractLines(compileResume(sampleProfile, document).pdf)
-const parsed = parseResume(extracted)
-const report = buildAtsReport(extracted, parsed.profile, parsed.report)
+const report = await reportOn('letter')
 
 describe('a resume we produced ourselves', () => {
-  it('passes every check', () => {
+  it.each(['letter', 'a4'] as const)('passes every check on %s', async (paper) => {
     // The rules we hold the template to are the rules this reports on. If our
     // own output cannot pass, one of the two is wrong.
-    expect(report.checks.filter((c) => c.status !== 'pass')).toEqual([])
-    expect(overallStatus(report)).toBe('pass')
+    const { checks } = await reportOn(paper)
+    expect(checks.filter((c) => c.status !== 'pass')).toEqual([])
+    expect(checks.length).toBeGreaterThan(10)
+    expect(overallStatus({ ...report, checks })).toBe('pass')
   })
 
   it('shows the text in the order a parser reads it', () => {
@@ -84,6 +94,63 @@ describe('columns', () => {
     )
     const result = buildAtsReport({ pages: 1, lines, imageOnly: false }, {}, empty)
     expect(result.checks.find((c) => c.id === 'columns')).toMatchObject({ status: 'pass' })
+  })
+})
+
+describe('text set apart on its line', () => {
+  const empty = { pages: 1, imageOnly: false, sections: [], warnings: [] }
+  const apart = (...texts: string[]) => {
+    const lines = texts.map((text, i) => ({
+      text,
+      x: 50,
+      y: 700 - i * 12,
+      size: 10,
+      bold: false,
+      page: 1,
+    }))
+    const { checks } = buildAtsReport({ pages: 1, lines, imageOnly: false }, {}, empty)
+    return checks.find((c) => c.id === 'apart')
+  }
+
+  it('warns about the dates of a job at the right margin', () => {
+    // This page puts such a line back together and three of twelve readers do
+    // not, so it was called fine for as long as only this reader was asked.
+    const found = apart('Senior ML Engineer\tFeb 2023 - Present', 'Built the ranking service.')
+    expect(found).toMatchObject({ status: 'warn' })
+    expect(found?.title).toMatch(/dates/i)
+    expect(found?.detail).toContain('"Feb 2023 - Present"')
+  })
+
+  it('calls a table a table', () => {
+    const found = apart('Languages\tPython, SQL', 'Tools\tDocker, Jira')
+    expect(found).toMatchObject({ status: 'warn' })
+    expect(found?.title).not.toMatch(/dates/i)
+  })
+
+  it.each([
+    ['a bullet', '•\tLed a team of five'],
+    ['a numbered list', '1.\tLed a team of five'],
+  ])('does not mind the gap after %s', (_, text) => {
+    expect(apart(text)).toMatchObject({ status: 'pass' })
+  })
+})
+
+describe('the order of the findings', () => {
+  it('puts the worst first and what is fine last', () => {
+    // Three problems under ten rows of "fine" are three problems nobody sees.
+    const lines = [{ text: 'Engineer\tFeb 2023', x: 50, y: 700, size: 10, bold: false, page: 1 }]
+    const { checks } = buildAtsReport(
+      { pages: 1, lines, imageOnly: false },
+      { basics: { name: 'Ana' } },
+      { pages: 1, imageOnly: false, sections: [], warnings: [] },
+    )
+    const statuses = checks.map((c) => c.status)
+    expect(new Set(statuses).size).toBe(3)
+    expect(statuses).toEqual([
+      ...statuses.filter((s) => s === 'fail'),
+      ...statuses.filter((s) => s === 'warn'),
+      ...statuses.filter((s) => s === 'pass'),
+    ])
   })
 })
 
